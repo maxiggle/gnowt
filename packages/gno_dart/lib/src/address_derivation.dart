@@ -1,0 +1,60 @@
+import 'dart:typed_data';
+
+import 'package:gno_dart/src/bech32_encoding.dart';
+import 'package:pointycastle/digests/ripemd160.dart';
+import 'package:pointycastle/digests/sha256.dart';
+
+/// The bech32 human-readable part of every gno.land account address.
+const gnoAddressPrefix = 'g';
+
+const _compressedPublicKeyLengthInBytes = 33;
+
+/// Derives the gno.land account address (`g1...`) of a compressed
+/// secp256k1 public key, the same way gnokey does:
+/// bech32 of RIPEMD-160(SHA-256(public key)).
+///
+/// ```dart
+/// final publicKey = base64Decode(
+///   'A+FhNtsXHjLfSJk1lB8FbiL4mGPjc50Kt81J7EKDnJ2y',
+/// );
+/// deriveAddressFromPublicKey(publicKey);
+/// // g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5
+/// ```
+///
+/// Throws [InvalidPublicKeyException] unless [compressedPublicKey] is
+/// 33 bytes starting with 0x02 or 0x03.
+String deriveAddressFromPublicKey(Uint8List compressedPublicKey) {
+  if (!_isCompressedPublicKey(compressedPublicKey)) {
+    throw InvalidPublicKeyException(compressedPublicKey.length);
+  }
+  final publicKeyHash = RIPEMD160Digest().process(
+    SHA256Digest().process(compressedPublicKey),
+  );
+  return encodeBech32(gnoAddressPrefix, publicKeyHash);
+}
+
+bool _isCompressedPublicKey(Uint8List publicKey) =>
+    publicKey.length == _compressedPublicKeyLengthInBytes &&
+    (publicKey.first == 0x02 || publicKey.first == 0x03);
+
+/// Thrown when a public key is not a 33-byte compressed secp256k1 key.
+///
+/// ```dart
+/// try {
+///   deriveAddressFromPublicKey(uncompressedPublicKey);
+/// } on InvalidPublicKeyException catch (exception) {
+///   print(exception.lengthInBytes); // 65
+/// }
+/// ```
+class InvalidPublicKeyException implements Exception {
+  /// Creates the exception for a key of [lengthInBytes] bytes.
+  const InvalidPublicKeyException(this.lengthInBytes);
+
+  /// Length of the rejected public key.
+  final int lengthInBytes;
+
+  @override
+  String toString() =>
+      'InvalidPublicKeyException: expected a 33-byte compressed secp256k1 '
+      'public key starting with 0x02 or 0x03, got $lengthInBytes bytes';
+}
