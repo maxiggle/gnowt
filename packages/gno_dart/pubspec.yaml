@@ -10,6 +10,7 @@ environment:
 resolution: workspace
 
 dependencies:
+  pointycastle: ^4.0.0
 
 dev_dependencies:
   test: ^1.25.6

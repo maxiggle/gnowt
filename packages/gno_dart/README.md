@@ -17,5 +17,5 @@ The SDK never stores or loads keys. Callers pass signing in through a
 dart test
 ```
 
-Signatures are checked byte for byte against golden vectors produced by
-`gnokey` (see `test/fixtures/`).
+Tests check results byte for byte against values produced by `gnokey`,
+written directly into each test.
