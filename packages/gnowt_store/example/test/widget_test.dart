@@ -1,26 +1,17 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-
 import 'package:gnowt_store_example/main.dart';
 
 void main() {
-  testWidgets('Verify Platform version', (tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
-
-    // Verify that platform version is retrieved.
-    expect(
-      find.byWidgetPredicate(
-        (widget) => widget is Text && widget.data!.startsWith('Running on:'),
-      ),
-      findsOneWidget,
+  testWidgets('shows that no seed is stored', (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('gnowt_store'),
+      (methodCall) async => false,
     );
+
+    await tester.pumpWidget(const GnowtStoreExampleApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('No seed stored'), findsOneWidget);
   });
 }

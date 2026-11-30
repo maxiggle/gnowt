@@ -12,6 +12,28 @@ phone's secure hardware, and releases it only after a biometric approval.
 It encrypts, decrypts and wipes secrets, nothing chain-specific: it does not
 know about gno.land, addresses or signing.
 
+## Usage
+
+```dart
+final store = GnowtStore();
+
+if (!await store.hasStoredSeed()) {
+  await store.storeSeed(seed, promptReason: 'Protect your wallet');
+  seed.fillRange(0, seed.length, 0);
+}
+
+// Prompts for biometrics every time, and zeroes the seed after the callback.
+final signature = await store.useSeed(
+  (seed) async => signWithSeed(seed, signBytes),
+  promptReason: 'Approve sending 1 GNOT',
+);
+```
+
+There is one seed per app. `storeSeed` refuses to replace it
+(`SeedAlreadyStoredException`); call `wipeSeed` first. If the enrolled
+biometrics change, the hardware key is destroyed and `useSeed` throws
+`SeedInvalidatedException`: restore from the recovery phrase.
+
 ## Threat model
 
 Hardware-protected, not hardware-signed. The secure hardware wraps the seed;
