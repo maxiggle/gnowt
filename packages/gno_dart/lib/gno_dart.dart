@@ -2,8 +2,10 @@
 library;
 
 export 'src/address_derivation.dart';
+export 'src/amino_binary_encoding.dart';
 export 'src/key_derivation.dart';
 export 'src/sign_bytes.dart';
+export 'src/signed_transaction.dart';
 export 'src/transaction.dart';
 export 'src/transaction_signature.dart';
 export 'src/transaction_signer.dart';
