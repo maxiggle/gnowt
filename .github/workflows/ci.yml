@@ -64,8 +64,10 @@ jobs:
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Install ktlint
         run: brew install ktlint
-      - run: tools/format/format_check.sh
+      # Packages first: dart format reads formatter settings from
+      # very_good_analysis, and without them it formats differently.
       - run: flutter pub get
+      - run: tools/format/format_check.sh
       - name: Analyze with zero warnings
         run: dart analyze --fatal-infos
 
