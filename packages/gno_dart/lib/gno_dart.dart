@@ -5,3 +5,4 @@ export 'src/address_derivation.dart';
 export 'src/key_derivation.dart';
 export 'src/sign_bytes.dart';
 export 'src/transaction.dart';
+export 'src/transaction_signature.dart';
