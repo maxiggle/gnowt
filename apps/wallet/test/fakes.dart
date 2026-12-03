@@ -1,0 +1,85 @@
+import 'dart:typed_data';
+
+import 'package:gno_dart/gno_dart.dart';
+import 'package:gnowt_store/gnowt_store.dart';
+import 'package:wallet/src/public_key_storage.dart';
+
+class FakeGnowtStore implements GnowtStore {
+  Uint8List? storedSeed;
+  Exception? nextPromptFailure;
+  final promptReasons = <String>[];
+
+  @override
+  Future<bool> hasStoredSeed() async => storedSeed != null;
+
+  @override
+  Future<void> storeSeed(Uint8List seed, {required String promptReason}) async {
+    _showPrompt(promptReason);
+    storedSeed = Uint8List.fromList(seed);
+  }
+
+  @override
+  Future<T> useSeed<T>(
+    Future<T> Function(Uint8List seed) useUnlockedSeed, {
+    required String promptReason,
+  }) async {
+    _showPrompt(promptReason);
+    return useUnlockedSeed(Uint8List.fromList(storedSeed!));
+  }
+
+  @override
+  Future<void> wipeSeed() async => storedSeed = null;
+
+  void _showPrompt(String promptReason) {
+    promptReasons.add(promptReason);
+    final promptFailure = nextPromptFailure;
+    nextPromptFailure = null;
+    if (promptFailure != null) throw promptFailure;
+  }
+}
+
+class FakePublicKeyStorage implements PublicKeyStorage {
+  Uint8List? savedPublicKey;
+
+  @override
+  Future<Uint8List?> loadPublicKey() async => savedPublicKey;
+
+  @override
+  Future<void> savePublicKey(Uint8List publicKey) async =>
+      savedPublicKey = publicKey;
+
+  @override
+  Future<void> deletePublicKey() async => savedPublicKey = null;
+}
+
+class FakeGnoRpcClient implements GnoRpcClient {
+  Account? account = const Account(
+    address: 'g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5',
+    accountNumber: 7,
+    sequence: 3,
+  );
+  final broadcastTransactions = <Uint8List>[];
+
+  @override
+  Uri get rpcUrl => Uri.parse('http://fake-rpc');
+
+  @override
+  Future<Account> fetchAccount(String address) async =>
+      account ?? (throw AccountNotFoundException(address));
+
+  @override
+  Future<ConfirmedTransaction> broadcastTransaction(
+    Uint8List transactionBytes,
+  ) async {
+    broadcastTransactions.add(transactionBytes);
+    return ConfirmedTransaction(
+      transactionHash: Uint8List.fromList([0xab, 0x01]),
+      blockHeight: 1234,
+      gasWanted: 2000000,
+      gasUsed: 61000,
+    );
+  }
+
+  @override
+  void close() {}
+}
