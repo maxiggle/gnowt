@@ -72,6 +72,19 @@ class SendViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> _ensureFundsCover(int neededInUgnot) async {
+    final balances = await _rpcClient.fetchBalances(senderAddress);
+    final balanceInUgnot = balances
+        .where((coin) => coin.denomination == 'ugnot')
+        .fold(BigInt.zero, (total, coin) => total + coin.amount);
+    if (balanceInUgnot < BigInt.from(neededInUgnot)) {
+      throw _InsufficientFundsException(
+        balanceInUgnot: balanceInUgnot.toInt(),
+        neededInUgnot: neededInUgnot,
+      );
+    }
+  }
+
   Future<ConfirmedTransaction> _signAndBroadcast(MsgSend send) async {
     // Everything is fetched and checked before signing, so the biometric
     // prompt is the last step.
@@ -80,6 +93,7 @@ class SendViewModel extends ChangeNotifier {
       throw _WrongNetworkException(nodeStatus.chainId);
     }
     final account = await _rpcClient.fetchAccount(senderAddress);
+    await _ensureFundsCover(send.amountInUgnot + fee.gasFeeInUgnot);
     final signedTransaction = await signTransaction(
       Transaction(messages: [send], fee: fee),
       signer: HardwareWrappedSigner(
@@ -107,6 +121,9 @@ String _describeSendFailure(Exception exception) => switch (exception) {
         'Remove it and import your recovery phrase again.',
   _WrongNetworkException(:final chainId) =>
     'Not sent: the node serves $chainId, not $onyxChainId.',
+  _InsufficientFundsException(:final balanceInUgnot, :final neededInUgnot) =>
+    'Not sent: this needs ${formatUgnotAsGnot(neededInUgnot)} GNOT with the '
+        'fee, and the wallet holds ${formatUgnotAsGnot(balanceInUgnot)} GNOT.',
   AccountNotFoundException() =>
     'This address has no GNOT on onyx-1 yet. Fund it from the faucet first.',
   TransactionRejectedException(:final errorType) =>
@@ -121,4 +138,14 @@ class _WrongNetworkException implements Exception {
   const _WrongNetworkException(this.chainId);
 
   final String chainId;
+}
+
+class _InsufficientFundsException implements Exception {
+  const _InsufficientFundsException({
+    required this.balanceInUgnot,
+    required this.neededInUgnot,
+  });
+
+  final int balanceInUgnot;
+  final int neededInUgnot;
 }
