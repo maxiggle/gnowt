@@ -5,6 +5,7 @@ import "errors"
 // Every failed call aborts with one of these, so clients can tell the
 // reasons apart by message.
 var (
+	ErrRealmNotCurrent      = errors.New("vault: the realm passed is not the current caller's")
 	ErrVaultExists          = errors.New("vault: this address already has a vault")
 	ErrVaultNotFound        = errors.New("vault: this address has no vault")
 	ErrInvalidGuardian      = errors.New("vault: guardian must be a valid address other than the owner")
