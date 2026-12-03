@@ -48,6 +48,23 @@ void main() {
     });
   });
 
+  test('readSeed returns a seed the caller can zero', () async {
+    // On a device the engine delivers replies in read-only buffers, so the
+    // decoded seed is a read-only view unless readSeed copies it.
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMessageHandler(
+          channel.name,
+          (_) async => channel.codec
+              .encodeSuccessEnvelope(testSeed)
+              .asUnmodifiableView(),
+        );
+
+    final seed = await platform.readSeed(promptReason: 'Approve send');
+    seed.fillRange(0, seed.length, 0);
+
+    expect(seed, everyElement(0));
+  });
+
   test('readSeed sends the prompt reason and returns the seed', () async {
     answerNativeCallsWith(testSeed);
 
