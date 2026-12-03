@@ -87,6 +87,59 @@ class Coin {
   final BigInt amount;
 }
 
+/// An exported function of a realm, as `vm/qfuncs` describes it.
+///
+/// ```dart
+/// final functions = await rpcClient.fetchRealmFunctions(
+///   'gno.land/r/sys/users',
+/// );
+/// final isNameTaken = functions.firstWhere(
+///   (function) => function.name == 'IsNameTaken',
+/// );
+/// print(isNameTaken.parameters.single.name); // name
+/// ```
+class RealmFunction {
+  /// Creates the description of the function called [name].
+  const RealmFunction({
+    required this.name,
+    required this.parameters,
+    required this.results,
+  });
+
+  /// The function's name, as a `MsgCall` names it.
+  final String name;
+
+  /// The function's parameters, in order.
+  ///
+  /// A function that can change realm state takes the calling realm first,
+  /// named `cur` or `.arg_0` with a long `interface {.seal func(); ...}`
+  /// type. The chain supplies it, so a `MsgCall` leaves it out of its
+  /// arguments.
+  final List<RealmValue> parameters;
+
+  /// The function's results, in order. Unnamed ones are named `.res.0`,
+  /// `.res.1` and so on.
+  final List<RealmValue> results;
+}
+
+/// A named, typed parameter or result of a [RealmFunction].
+///
+/// ```dart
+/// for (final parameter in realmFunction.parameters) {
+///   print('${parameter.name} ${parameter.type}');
+/// }
+/// ```
+class RealmValue {
+  /// Creates a value called [name] of Gno [type].
+  const RealmValue({required this.name, required this.type});
+
+  /// The name in the function's signature.
+  final String name;
+
+  /// The Gno type, such as `string` or `[].uverse.address`.
+  final String type;
+}
+
 /// Reads from and broadcasts to a gno.land node over its JSON-RPC API.
 ///
 /// ```dart
@@ -156,6 +209,81 @@ class GnoRpcClient {
     if (balancesText.isEmpty) return const [];
     return [
       for (final coinText in balancesText.split(',')) _parseCoin(coinText),
+    ];
+  }
+
+  /// Renders the realm at [packagePath], as gnoweb shows it: the Markdown
+  /// its `Render` function returns for [path].
+  ///
+  /// ```dart
+  /// final markdown = await rpcClient.renderRealm('gno.land/r/sys/users');
+  /// ```
+  ///
+  /// Throws [QueryRejectedException] if the node rejects the query, with
+  /// `errorType` `/vm.InvalidPkgPathError` when no package lives at
+  /// [packagePath], and [RpcRequestException] if the request fails.
+  Future<String> renderRealm(String packagePath, {String path = ''}) async {
+    final markdownBytes = await _queryApplication(
+      'vm/qrender',
+      data: '$packagePath:$path',
+    );
+    return utf8.decode(markdownBytes ?? const []);
+  }
+
+  /// Evaluates [expression] in the realm at [packagePath] without a
+  /// transaction, and returns the result in Gno's text form, such as
+  /// `(true bool)` or `("alice" string)`.
+  ///
+  /// It only reads: anything the expression changes is discarded.
+  ///
+  /// ```dart
+  /// await rpcClient.evaluateRealmExpression(
+  ///   'gno.land/r/sys/users',
+  ///   'IsNameTaken("test1")',
+  /// ); // (true bool)
+  /// ```
+  ///
+  /// Throws [QueryRejectedException] if the node rejects the query, for
+  /// example because the expression does not compile, and
+  /// [RpcRequestException] if the request fails.
+  Future<String> evaluateRealmExpression(
+    String packagePath,
+    String expression,
+  ) async {
+    final resultBytes = await _queryApplication(
+      'vm/qeval',
+      data: '$packagePath.$expression',
+    );
+    return utf8.decode(resultBytes ?? const []);
+  }
+
+  /// Fetches the exported functions of the realm at [packagePath], with
+  /// their parameter and result names and types. A transaction preview
+  /// can use them to label each `MsgCall` argument.
+  ///
+  /// ```dart
+  /// final functions = await rpcClient.fetchRealmFunctions(
+  ///   'gno.land/r/sys/users',
+  /// );
+  /// ```
+  ///
+  /// Throws [QueryRejectedException] if the node rejects the query, with
+  /// `errorType` `/vm.InvalidPkgPathError` when no package lives at
+  /// [packagePath], and [RpcRequestException] if the request fails.
+  Future<List<RealmFunction>> fetchRealmFunctions(String packagePath) async {
+    final functionsJsonBytes = await _queryApplication(
+      'vm/qfuncs',
+      data: packagePath,
+    );
+    final functionsJson =
+        jsonDecode(utf8.decode(functionsJsonBytes!)) as List<Object?>;
+    return [
+      for (final functionJson in functionsJson.cast<Map<String, Object?>>())
+        RealmFunction(
+          name: functionJson['FuncName']! as String,
+          parameters: _parseRealmValues(functionJson['Params']),
+          results: _parseRealmValues(functionJson['Results']),
+        ),
     ];
   }
 
@@ -277,6 +405,17 @@ Coin _parseCoin(String coinText) {
     amount: BigInt.parse(match.group(1)!),
   );
 }
+
+// vm/qfuncs writes an empty list of parameters or results as null.
+List<RealmValue> _parseRealmValues(Object? valuesJson) => [
+  for (final valueJson
+      in (valuesJson as List<Object?>? ?? const [])
+          .cast<Map<String, Object?>>())
+    RealmValue(
+      name: valueJson['Name']! as String,
+      type: valueJson['Type']! as String,
+    ),
+];
 
 Map<String, Object?> _readJsonObject(Map<String, Object?> json, String key) =>
     json[key]! as Map<String, Object?>;
