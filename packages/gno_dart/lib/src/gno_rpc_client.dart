@@ -93,26 +93,10 @@ class GnoRpcClient {
   /// coins, [QueryRejectedException] if the node rejects the query, and
   /// [RpcRequestException] if the request fails.
   Future<Account> fetchAccount(String address) async {
-    final queryResult = await _callRpcMethod('abci_query', {
-      'path': 'auth/accounts/$address',
-      'data': '',
-    });
-    final responseBase = _readJsonObject(
-      _readJsonObject(queryResult, 'response'),
-      'ResponseBase',
-    );
-    final error = responseBase['Error'] as Map<String, Object?>?;
-    if (error != null) {
-      throw QueryRejectedException(
-        errorType: error['@type']! as String,
-        log: responseBase['Log']! as String,
-      );
-    }
-
-    final accountJsonBase64 = responseBase['Data'] as String?;
-    final accountJson = accountJsonBase64 == null
+    final accountJsonBytes = await _queryApplication('auth/accounts/$address');
+    final accountJson = accountJsonBytes == null
         ? null
-        : jsonDecode(utf8.decode(base64.decode(accountJsonBase64)));
+        : jsonDecode(utf8.decode(accountJsonBytes));
     if (accountJson == null) throw AccountNotFoundException(address);
 
     final baseAccount = _readJsonObject(
@@ -161,6 +145,27 @@ class GnoRpcClient {
 
   /// Closes the underlying HTTP client, including one passed in.
   void close() => _httpClient.close();
+
+  // Runs an abci_query and returns its Data, or null if it has none.
+  Future<Uint8List?> _queryApplication(String path, {String data = ''}) async {
+    final queryResult = await _callRpcMethod('abci_query', {
+      'path': path,
+      'data': base64.encode(utf8.encode(data)),
+    });
+    final responseBase = _readJsonObject(
+      _readJsonObject(queryResult, 'response'),
+      'ResponseBase',
+    );
+    final error = responseBase['Error'] as Map<String, Object?>?;
+    if (error != null) {
+      throw QueryRejectedException(
+        errorType: error['@type']! as String,
+        log: responseBase['Log']! as String,
+      );
+    }
+    final dataBase64 = responseBase['Data'] as String?;
+    return dataBase64 == null ? null : base64.decode(dataBase64);
+  }
 
   Future<Map<String, Object?>> _callRpcMethod(
     String method,
