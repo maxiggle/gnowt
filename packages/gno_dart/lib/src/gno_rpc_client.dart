@@ -368,6 +368,75 @@ class GnoRpcClient {
     );
   }
 
+  /// Submits [transactionBytes], a signed transaction in amino binary,
+  /// and returns its hash as soon as the node accepts it into its mempool,
+  /// without waiting for a block.
+  ///
+  /// Pass the hash to [waitForTransaction] to learn when a block includes
+  /// it. Unlike [broadcastTransaction], this cannot time out while the
+  /// network is slow to make blocks.
+  ///
+  /// ```dart
+  /// final transactionHash = await rpcClient.submitTransaction(
+  ///   transactionBytes,
+  /// );
+  /// final confirmedTransaction = await rpcClient.waitForTransaction(
+  ///   transactionHash,
+  /// );
+  /// ```
+  ///
+  /// Throws [TransactionRejectedException], not in a block, if the node
+  /// refuses the transaction (for example for too little gas or a wrong
+  /// sequence), and [RpcRequestException] if the request fails.
+  Future<Uint8List> submitTransaction(Uint8List transactionBytes) async {
+    final broadcastResult = await _callRpcMethod('broadcast_tx_sync', {
+      'tx': base64.encode(transactionBytes),
+    });
+    final error = broadcastResult['error'] as Map<String, Object?>?;
+    if (error != null) {
+      throw TransactionRejectedException(
+        errorType: error['@type']! as String,
+        log: broadcastResult['log']! as String,
+        isIncludedInBlock: false,
+      );
+    }
+    return base64.decode(broadcastResult['hash']! as String);
+  }
+
+  /// Polls [fetchTransaction] every [pollInterval] until a block includes
+  /// the transaction with [transactionHash], and returns it.
+  ///
+  /// ```dart
+  /// final confirmedTransaction = await rpcClient.waitForTransaction(
+  ///   transactionHash,
+  ///   timeout: const Duration(minutes: 1),
+  /// );
+  /// ```
+  ///
+  /// Throws [TransactionConfirmationTimeoutException] if no block includes
+  /// it within [timeout], [TransactionRejectedException] if it failed in
+  /// its block, and [RpcRequestException] if a request fails.
+  Future<ConfirmedTransaction> waitForTransaction(
+    Uint8List transactionHash, {
+    Duration timeout = const Duration(seconds: 30),
+    Duration pollInterval = const Duration(seconds: 1),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    while (true) {
+      try {
+        return await fetchTransaction(transactionHash);
+      } on TransactionNotFoundException {
+        if (!DateTime.now().add(pollInterval).isBefore(deadline)) {
+          throw TransactionConfirmationTimeoutException(
+            transactionHash,
+            timeout: timeout,
+          );
+        }
+        await Future<void>.delayed(pollInterval);
+      }
+    }
+  }
+
   /// Looks up the transaction with [transactionHash], the SHA-256 of its
   /// bytes, once a block includes it.
   ///

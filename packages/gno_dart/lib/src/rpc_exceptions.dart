@@ -137,3 +137,35 @@ class TransactionNotFoundException implements Exception {
         '$transactionHashHex';
   }
 }
+
+/// Thrown when no block included a submitted transaction within the time
+/// a caller waited.
+///
+/// The transaction may still be included later, or dropped. Look it up
+/// again before signing a replacement, which would use the same sequence.
+///
+/// ```dart
+/// try {
+///   await rpcClient.waitForTransaction(transactionHash);
+/// } on TransactionConfirmationTimeoutException {
+///   // Show the transaction as pending and check again later.
+/// }
+/// ```
+class TransactionConfirmationTimeoutException implements Exception {
+  /// Creates the exception for [transactionHash], waited on for [timeout].
+  const TransactionConfirmationTimeoutException(
+    this.transactionHash, {
+    required this.timeout,
+  });
+
+  /// SHA-256 hash of the transaction that was waited on.
+  final Uint8List transactionHash;
+
+  /// How long the caller waited.
+  final Duration timeout;
+
+  @override
+  String toString() =>
+      'TransactionConfirmationTimeoutException: not in a block after '
+      '$timeout';
+}
