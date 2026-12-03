@@ -24,11 +24,16 @@ class MethodChannelGnowtStore extends GnowtStorePlatform {
         'promptReason': promptReason,
       });
 
+  // The engine delivers the reply in a read-only buffer, so the seed is
+  // copied into one the caller can zero. The engine frees its own buffer
+  // without zeroing it.
   @override
   Future<Uint8List> readSeed({required String promptReason}) async =>
-      (await _invokeNativeMethod<Uint8List>('readSeed', {
-        'promptReason': promptReason,
-      }))!;
+      Uint8List.fromList(
+        (await _invokeNativeMethod<Uint8List>('readSeed', {
+          'promptReason': promptReason,
+        }))!,
+      );
 
   @override
   Future<void> wipeSeed() => _invokeNativeMethod<void>('wipeSeed');
