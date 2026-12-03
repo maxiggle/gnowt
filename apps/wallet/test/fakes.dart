@@ -82,4 +82,8 @@ class FakeGnoRpcClient implements GnoRpcClient {
 
   @override
   void close() {}
+
+  // Calls a test does not stub fail loudly instead of answering.
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

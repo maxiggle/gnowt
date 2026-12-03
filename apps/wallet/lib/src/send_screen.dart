@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:wallet/src/gnot_amount.dart';
+import 'package:gno_dart/gno_dart.dart';
 import 'package:wallet/src/onyx_network.dart';
 import 'package:wallet/src/send_view_model.dart';
 
