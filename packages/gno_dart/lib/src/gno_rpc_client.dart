@@ -368,6 +368,50 @@ class GnoRpcClient {
     );
   }
 
+  /// Looks up the transaction with [transactionHash], the SHA-256 of its
+  /// bytes, once a block includes it.
+  ///
+  /// ```dart
+  /// final confirmedTransaction = await rpcClient.fetchTransaction(
+  ///   transactionHash,
+  /// );
+  /// print(confirmedTransaction.blockHeight);
+  /// ```
+  ///
+  /// Throws [TransactionNotFoundException] if no block on this node holds
+  /// it, which is normal right after it was submitted,
+  /// [TransactionRejectedException] if it is in a block but failed, and
+  /// [RpcRequestException] if the request fails.
+  Future<ConfirmedTransaction> fetchTransaction(
+    Uint8List transactionHash,
+  ) async {
+    final Map<String, Object?> transactionResult;
+    try {
+      transactionResult = await _callRpcMethod('tx', {
+        'hash': base64.encode(transactionHash),
+      });
+    } on RpcRequestException catch (exception) {
+      // The node reports an unknown hash only as a generic internal error.
+      if (exception.message.contains('Could not find tx result')) {
+        throw TransactionNotFoundException(transactionHash);
+      }
+      rethrow;
+    }
+    final blockHeight = int.parse(transactionResult['height']! as String);
+    final deliverTransaction = _readJsonObject(transactionResult, 'tx_result');
+    _throwIfTransactionPhaseFailed(
+      deliverTransaction,
+      isIncludedInBlock: true,
+      blockHeight: blockHeight,
+    );
+    return ConfirmedTransaction(
+      transactionHash: transactionHash,
+      blockHeight: blockHeight,
+      gasWanted: int.parse(deliverTransaction['GasWanted']! as String),
+      gasUsed: int.parse(deliverTransaction['GasUsed']! as String),
+    );
+  }
+
   /// Closes the underlying HTTP client, including one passed in.
   void close() => _httpClient.close();
 
