@@ -1,8 +1,10 @@
 # vault realm
 
-Gno realm deployed to onyx-1 at `gno.land/r/gnowt/vault/v1`. It holds funds
-with a daily spend limit, and withdrawals above the limit need approval from
-a guardian.
+Gno realm that holds funds with a daily spend limit; withdrawals above the
+limit need approval from a guardian. It is deployed to onyx-1 under the
+deployer's address, `gno.land/r/<deployer address>/vault/v1` (see
+Deploying). Locally it is `gno.land/r/gnowt/vault/v1`, as `gnomod.toml`
+names it.
 
 ## How it works
 
@@ -28,19 +30,19 @@ swapped while the guardian's approval is on its way. Approved withdrawals
 do not count against the daily limit. Failed calls abort with one of the
 `Err...` messages in `errors.gno`.
 
-Read without a transaction:
+Read without a transaction, with the realm's package path:
 
 ```bash
-gnokey query vm/qeval -data 'gno.land/r/gnowt/vault/v1.BalanceInUgnot("g1...")'
-gnokey query vm/qeval -data 'gno.land/r/gnowt/vault/v1.RemainingDailyLimitInUgnot("g1...")'
+gnokey query vm/qeval -data '<package path>.BalanceInUgnot("g1...")'
+gnokey query vm/qeval -data '<package path>.RemainingDailyLimitInUgnot("g1...")'
 ```
 
-gnoweb shows a vault at `/r/gnowt/vault/v1:<owner address>`.
+gnoweb shows a vault at `/r/<namespace>/vault/v1:<owner address>`.
 
 ## Versioning
 
 Deployed Gno code cannot be changed in place, so a breaking change ships as a
-new package path (`gno.land/r/gnowt/vault/v2`) and the old one stays live.
+new package path (`vault/v2`) and the old one stays live.
 The current version is in `VERSION`; tags look like `vault-realm-v0.1.0`.
 
 ## Testing
@@ -65,6 +67,29 @@ line before it loads `gno.land/p/nt/avl/v0`, and refuses the realm.
 
 ## Deploying
 
-The `gnowt` namespace must be registered to the deploying address on onyx-1
-first. Deploy with `gnokey maketx addpkg` and record the transaction hash in
-this module's changelog entry.
+onyx-1 lets an address deploy only under its own address or under a name
+registered to it, and names are granted through governance. So the vault
+deploys to `gno.land/r/<deployer address>/vault/v1`; the chain replaces the
+module path in `gnomod.toml` with that path.
+
+1. Fund the deploying key at https://faucet.gno.land with about 5 GNOT. A
+   deploy of v1 used about 24M gas (24,000 ugnot) and locked about 4 GNOT
+   of storage deposit; the script caps the deposit at 6 GNOT.
+2. Deploy, typing the key's password when gnokey asks:
+
+   ```bash
+   contracts/vault/deploy.sh <gnokey key name>
+   ```
+
+   The script leaves the tests out, refuses a version that already exists,
+   and waits until onyx-1's package checks enable the realm. A refused
+   package's reason is at https://gpas.onyx.testnets.gno.land.
+3. Record the package path and transaction hash under Deployments.
+
+`GNO_REMOTE`, `GNO_CHAIN_ID` and `GNOKEY_HOME` point the script at another
+chain or keybase, such as a local gnodev to rehearse on.
+
+## Deployments
+
+| Version | Chain | Package path | Transaction hash |
+|---|---|---|---|
