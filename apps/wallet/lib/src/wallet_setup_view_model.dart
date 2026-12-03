@@ -5,8 +5,6 @@ import 'package:gno_dart/gno_dart.dart';
 import 'package:gnowt_store/gnowt_store.dart';
 import 'package:wallet/src/public_key_storage.dart';
 
-const _recoveryPhraseWordCounts = {12, 24};
-
 /// Whether this phone holds a wallet, and importing or removing one.
 class WalletSetupViewModel extends ChangeNotifier {
   WalletSetupViewModel({
@@ -41,8 +39,12 @@ class WalletSetupViewModel extends ChangeNotifier {
   /// hold nothing else; its bytes and the seed are zeroed here.
   Future<void> importWallet(String recoveryPhrase) async {
     final words = recoveryPhrase.trim().toLowerCase().split(RegExp(r'\s+'));
-    if (!_recoveryPhraseWordCounts.contains(words.length)) {
-      importErrorMessage = 'Enter all 12 or 24 words of your recovery phrase.';
+    final mnemonicBytes = Uint8List.fromList(utf8.encode(words.join(' ')));
+    try {
+      validateMnemonic(mnemonicBytes);
+    } on InvalidMnemonicException catch (exception) {
+      mnemonicBytes.fillRange(0, mnemonicBytes.length, 0);
+      importErrorMessage = _describeInvalidRecoveryPhrase(exception);
       notifyListeners();
       return;
     }
@@ -50,7 +52,6 @@ class WalletSetupViewModel extends ChangeNotifier {
     importErrorMessage = null;
     notifyListeners();
 
-    final mnemonicBytes = Uint8List.fromList(utf8.encode(words.join(' ')));
     final seed = deriveSeedFromMnemonic(mnemonicBytes);
     mnemonicBytes.fillRange(0, mnemonicBytes.length, 0);
     try {
@@ -89,3 +90,15 @@ class WalletSetupViewModel extends ChangeNotifier {
     }
   }
 }
+
+String _describeInvalidRecoveryPhrase(InvalidMnemonicException exception) =>
+    switch (exception.problem) {
+      MnemonicProblem.wrongWordCount =>
+        'Enter all 12, 15, 18, 21 or 24 words of your recovery phrase.',
+      MnemonicProblem.unknownWord =>
+        'Word ${exception.wordPosition} is not a recovery phrase word. '
+            'Check its spelling.',
+      MnemonicProblem.checksumMismatch =>
+        'These words are not a valid recovery phrase. '
+            'Check for a mistyped or swapped word.',
+    };
