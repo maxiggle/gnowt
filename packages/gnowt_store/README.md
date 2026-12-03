@@ -37,6 +37,10 @@ biometrics change, the hardware key is destroyed and `useSeed` throws
 On iOS, the host app must set `NSFaceIDUsageDescription` in its
 `Info.plist`, and the device must have a passcode and enrolled biometrics.
 
+On Android, the host app's `MainActivity` must extend
+`FlutterFragmentActivity`, and the device must have a strong biometric
+enrolled. Storing a seed also asks for biometrics there.
+
 ## Threat model
 
 Hardware-protected, not hardware-signed. The secure hardware wraps the seed;
