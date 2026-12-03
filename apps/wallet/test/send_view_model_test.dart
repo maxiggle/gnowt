@@ -125,4 +125,21 @@ void main() {
     expect(sendViewModel.stage, SendStage.reviewing);
     expect(sendViewModel.errorMessage, contains('faucet'));
   });
+
+  test(
+    'approveAndSend does not prompt when the node serves another chain',
+    () async {
+      rpcClient.chainId = 'test11';
+      sendViewModel.reviewSend(
+        recipientAddress: _recipientAddress,
+        gnotAmountText: '1',
+      );
+
+      await sendViewModel.approveAndSend();
+
+      expect(seedStore.promptReasons, isEmpty);
+      expect(rpcClient.broadcastTransactions, isEmpty);
+      expect(sendViewModel.errorMessage, contains('test11'));
+    },
+  );
 }

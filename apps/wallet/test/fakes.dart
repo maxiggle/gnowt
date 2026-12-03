@@ -63,6 +63,7 @@ class FakeGnoRpcClient implements GnoRpcClient {
     Coin(denomination: 'ugnot', amount: BigInt.from(5000000)),
   ];
   RpcRequestException? nextRequestFailure;
+  String chainId = 'onyx-1';
 
   @override
   Uri get rpcUrl => Uri.parse('http://fake-rpc');
@@ -91,6 +92,13 @@ class FakeGnoRpcClient implements GnoRpcClient {
     if (requestFailure != null) throw requestFailure;
     return balances;
   }
+
+  @override
+  Future<NodeStatus> fetchNodeStatus() async => NodeStatus(
+    chainId: chainId,
+    latestBlockHeight: 1234,
+    latestBlockTime: DateTime.utc(2026, 12, 3),
+  );
 
   @override
   void close() {}

@@ -73,7 +73,12 @@ class SendViewModel extends ChangeNotifier {
   }
 
   Future<ConfirmedTransaction> _signAndBroadcast(MsgSend send) async {
-    // Fetched before signing so the biometric prompt is the last step.
+    // Everything is fetched and checked before signing, so the biometric
+    // prompt is the last step.
+    final nodeStatus = await _rpcClient.fetchNodeStatus();
+    if (nodeStatus.chainId != onyxChainId) {
+      throw _WrongNetworkException(nodeStatus.chainId);
+    }
     final account = await _rpcClient.fetchAccount(senderAddress);
     final signedTransaction = await signTransaction(
       Transaction(messages: [send], fee: fee),
@@ -100,6 +105,8 @@ String _describeSendFailure(Exception exception) => switch (exception) {
   SeedInvalidatedException() =>
     'Your biometrics changed, so this phone can no longer unlock the wallet. '
         'Remove it and import your recovery phrase again.',
+  _WrongNetworkException(:final chainId) =>
+    'Not sent: the node serves $chainId, not $onyxChainId.',
   AccountNotFoundException() =>
     'This address has no GNOT on onyx-1 yet. Fund it from the faucet first.',
   TransactionRejectedException(:final errorType) =>
@@ -108,3 +115,10 @@ String _describeSendFailure(Exception exception) => switch (exception) {
     'Could not reach onyx-1. Check your connection and try again.',
   _ => 'Not sent: $exception',
 };
+
+// A signature commits to one chain, so signing for the wrong one is useless.
+class _WrongNetworkException implements Exception {
+  const _WrongNetworkException(this.chainId);
+
+  final String chainId;
+}
