@@ -2,6 +2,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:gno_dart/gno_dart.dart';
+import 'package:gno_dart/src/bech32_encoding.dart';
+import 'package:pointycastle/digests/ripemd160.dart';
+import 'package:pointycastle/digests/sha256.dart';
 import 'package:test/test.dart';
 
 // Expected addresses come from gnokey v1.8.0 for the public gnodev test1
@@ -47,6 +50,77 @@ void main() {
         () => deriveAddressFromPublicKey(publicKeyWithWrongPrefix),
         throwsA(isA<InvalidPublicKeyException>()),
       );
+    });
+  });
+
+  group('decodeAddress', () {
+    const testOnlyAddress = 'g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5';
+
+    test('returns the public key hash the address encodes', () {
+      final publicKey = base64Decode(
+        'A+FhNtsXHjLfSJk1lB8FbiL4mGPjc50Kt81J7EKDnJ2y',
+      );
+
+      expect(
+        decodeAddress(testOnlyAddress),
+        RIPEMD160Digest().process(SHA256Digest().process(publicKey)),
+      );
+    });
+
+    test('accepts an all-uppercase address, as BIP-173 allows', () {
+      expect(
+        decodeAddress(testOnlyAddress.toUpperCase()),
+        decodeAddress(testOnlyAddress),
+      );
+    });
+
+    test('rejects a single mistyped character', () {
+      expect(
+        () => decodeAddress('g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf6'),
+        throwsA(
+          isA<InvalidAddressException>().having(
+            (exception) => exception.address,
+            'address',
+            'g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf6',
+          ),
+        ),
+      );
+    });
+  });
+
+  group('isValidAddress', () {
+    test('accepts gnokey addresses', () {
+      expect(
+        isValidAddress('g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5'),
+        isTrue,
+      );
+      expect(
+        isValidAddress('g1us8428u2a5satrlxzagqqa5m6vmuze025anjlj'),
+        isTrue,
+      );
+    });
+
+    test('rejects malformed addresses', () {
+      for (final malformedAddress in [
+        '',
+        'g1',
+        'g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf6',
+        'G1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5',
+        'g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqfb',
+        'g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsq',
+        'cosmos1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5',
+        ' g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5',
+      ]) {
+        expect(
+          isValidAddress(malformedAddress),
+          isFalse,
+          reason: malformedAddress,
+        );
+      }
+    });
+
+    test('rejects valid bech32 whose payload is not 20 bytes', () {
+      expect(isValidAddress(encodeBech32('g', Uint8List(32))), isFalse);
     });
   });
 }

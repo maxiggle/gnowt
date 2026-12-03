@@ -26,6 +26,42 @@ String encodeBech32(String humanReadablePart, Uint8List payload) {
   return '${humanReadablePart}1$encodedWords';
 }
 
+/// Decodes [encoded] if it is valid bech32 with the given
+/// [humanReadablePart], returning its payload; otherwise returns null.
+///
+/// Accepts all-lowercase or all-uppercase input, as BIP-173 allows.
+///
+/// ```dart
+/// decodeBech32('g', 'g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5'); // 20 bytes
+/// ```
+Uint8List? decodeBech32(String humanReadablePart, String encoded) {
+  final lowercaseEncoded = encoded.toLowerCase();
+  if (encoded != lowercaseEncoded && encoded != encoded.toUpperCase()) {
+    return null;
+  }
+  final prefix = '${humanReadablePart}1';
+  if (!lowercaseEncoded.startsWith(prefix) ||
+      lowercaseEncoded.length < prefix.length + _checksumLengthInWords) {
+    return null;
+  }
+  final words = <int>[];
+  for (final character in lowercaseEncoded.substring(prefix.length).split('')) {
+    final word = _bech32Alphabet.indexOf(character);
+    if (word < 0) return null;
+    words.add(word);
+  }
+  final hasValidChecksum =
+      _computePolymod([
+        ..._expandHumanReadablePart(humanReadablePart),
+        ...words,
+      ]) ==
+      1;
+  if (!hasValidChecksum) return null;
+  return _convertFiveBitWordsToBytes(
+    words.sublist(0, words.length - _checksumLengthInWords),
+  );
+}
+
 List<int> _convertBytesToFiveBitWords(Uint8List bytes) {
   final words = <int>[];
   var accumulator = 0;
@@ -42,6 +78,25 @@ List<int> _convertBytesToFiveBitWords(Uint8List bytes) {
     words.add((accumulator << (5 - pendingBitCount)) & 31);
   }
   return words;
+}
+
+// Returns null if the words leave more than 4 bits, or non-zero bits, of
+// padding, which BIP-173 forbids.
+Uint8List? _convertFiveBitWordsToBytes(List<int> words) {
+  final bytes = <int>[];
+  var accumulator = 0;
+  var pendingBitCount = 0;
+  for (final word in words) {
+    accumulator = ((accumulator << 5) | word) & 0xfff;
+    pendingBitCount += 5;
+    if (pendingBitCount >= 8) {
+      pendingBitCount -= 8;
+      bytes.add((accumulator >> pendingBitCount) & 0xff);
+    }
+  }
+  final hasValidPadding =
+      pendingBitCount < 5 && (accumulator & ((1 << pendingBitCount) - 1)) == 0;
+  return hasValidPadding ? Uint8List.fromList(bytes) : null;
 }
 
 List<int> _computeChecksumWords(
