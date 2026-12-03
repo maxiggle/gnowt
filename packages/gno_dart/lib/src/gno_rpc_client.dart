@@ -64,6 +64,29 @@ class ConfirmedTransaction {
   final int gasUsed;
 }
 
+/// An amount of one denomination held by an account.
+///
+/// Native GNOT is `ugnot`; coins issued by realms have denominations such
+/// as `/gno.land/r/demo/foo:token`.
+///
+/// ```dart
+/// final balances = await rpcClient.fetchBalances(address);
+/// final ugnotBalance = balances
+///     .where((coin) => coin.denomination == 'ugnot')
+///     .fold(BigInt.zero, (total, coin) => total + coin.amount);
+/// ```
+class Coin {
+  /// Creates [amount] of [denomination].
+  const Coin({required this.denomination, required this.amount});
+
+  /// The coin's denomination, such as `ugnot`.
+  final String denomination;
+
+  /// The amount, in the smallest unit of [denomination]. A `BigInt`
+  /// because realm-issued coins can exceed 64 bits.
+  final BigInt amount;
+}
+
 /// Reads from and broadcasts to a gno.land node over its JSON-RPC API.
 ///
 /// ```dart
@@ -108,6 +131,32 @@ class GnoRpcClient {
       accountNumber: int.parse(baseAccount['account_number']! as String),
       sequence: int.parse(baseAccount['sequence']! as String),
     );
+  }
+
+  /// Fetches every coin [address] holds. An address that has never
+  /// received coins holds none, so this returns an empty list rather than
+  /// throwing.
+  ///
+  /// ```dart
+  /// for (final coin in await rpcClient.fetchBalances(address)) {
+  ///   print('${coin.amount} ${coin.denomination}');
+  /// }
+  /// ```
+  ///
+  /// Throws [QueryRejectedException] if the node rejects the query, for
+  /// example for a malformed address, and [RpcRequestException] if the
+  /// request fails.
+  Future<List<Coin>> fetchBalances(String address) async {
+    final balancesJsonBytes = await _queryApplication(
+      'bank/balances/$address',
+    );
+    final balancesText = balancesJsonBytes == null
+        ? ''
+        : jsonDecode(utf8.decode(balancesJsonBytes)) as String;
+    if (balancesText.isEmpty) return const [];
+    return [
+      for (final coinText in balancesText.split(',')) _parseCoin(coinText),
+    ];
   }
 
   /// Broadcasts [transactionBytes], a signed transaction in amino binary,
@@ -216,6 +265,16 @@ void _throwIfTransactionPhaseFailed(
     log: responseBase['Log']! as String,
     isIncludedInBlock: isIncludedInBlock,
     blockHeight: isIncludedInBlock ? blockHeight : null,
+  );
+}
+
+// A coin is written as its amount followed directly by its denomination,
+// such as 425239300ugnot.
+Coin _parseCoin(String coinText) {
+  final match = RegExp(r'^(\d+)(.+)$').firstMatch(coinText)!;
+  return Coin(
+    denomination: match.group(2)!,
+    amount: BigInt.parse(match.group(1)!),
   );
 }
 
