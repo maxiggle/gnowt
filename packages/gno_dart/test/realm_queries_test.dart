@@ -266,19 +266,41 @@ void main() {
       expect(addControllerAtGenesis.results, isEmpty);
     });
 
-    test('reports the realm parameter a MsgCall leaves out', () async {
+    test('leaves out the realm parameter of a crossing function', () async {
       final (client, _) = createClientAnsweringWith(functionsResponse);
 
       final functions = await client.fetchRealmFunctions(usersPackagePath);
       final registerUser = functions.firstWhere(
         (function) => function.name == 'RegisterUser',
       );
-
-      expect(registerUser.parameters.first.name, 'cur');
-      expect(
-        registerUser.parameters.first.type,
-        startsWith('interface {.seal func();'),
+      final addControllerAtGenesis = functions.firstWhere(
+        (function) => function.name == 'AddControllerAtGenesis',
       );
+
+      expect(registerUser.isCrossing, isTrue);
+      expect(registerUser.parameters.map((value) => value.name), [
+        'name',
+        'address_XXX',
+      ]);
+      expect(addControllerAtGenesis.isCrossing, isTrue);
+      expect(addControllerAtGenesis.parameters.map((value) => value.name), [
+        'addr',
+      ]);
     });
+
+    test(
+      'reports functions without a realm parameter as not crossing',
+      () async {
+        final (client, _) = createClientAnsweringWith(functionsResponse);
+
+        final functions = await client.fetchRealmFunctions(usersPackagePath);
+        final isNameTaken = functions.firstWhere(
+          (function) => function.name == 'IsNameTaken',
+        );
+
+        expect(isNameTaken.isCrossing, isFalse);
+        expect(isNameTaken.parameters.map((value) => value.name), ['name']);
+      },
+    );
   });
 }

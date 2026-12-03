@@ -107,6 +107,7 @@ class RealmFunction {
   /// Creates the description of the function called [name].
   const RealmFunction({
     required this.name,
+    required this.isCrossing,
     required this.parameters,
     required this.results,
   });
@@ -114,12 +115,14 @@ class RealmFunction {
   /// The function's name, as a `MsgCall` names it.
   final String name;
 
-  /// The function's parameters, in order.
-  ///
-  /// A function that can change realm state takes the calling realm first,
-  /// named `cur` or `.arg_0` with a long `interface {.seal func(); ...}`
-  /// type. The chain supplies it, so a `MsgCall` leaves it out of its
-  /// arguments.
+  /// Whether the function takes the calling realm first, as one that can
+  /// change realm state does. Only such a function can be called with a
+  /// `MsgCall`; read the others with [GnoRpcClient.evaluateRealmExpression].
+  final bool isCrossing;
+
+  /// The parameters a `MsgCall` passes arguments for, in order. The calling
+  /// realm parameter of a crossing function is left out, because the chain
+  /// supplies it.
   final List<RealmValue> parameters;
 
   /// The function's results, in order. Unnamed ones are named `.res.0`,
@@ -332,11 +335,7 @@ class GnoRpcClient {
         jsonDecode(utf8.decode(functionsJsonBytes!)) as List<Object?>;
     return [
       for (final functionJson in functionsJson.cast<Map<String, Object?>>())
-        RealmFunction(
-          name: functionJson['FuncName']! as String,
-          parameters: _parseRealmValues(functionJson['Params']),
-          results: _parseRealmValues(functionJson['Results']),
-        ),
+        _parseRealmFunction(functionJson),
     ];
   }
 
@@ -582,6 +581,23 @@ Coin _parseCoin(String coinText) {
     amount: BigInt.parse(match.group(1)!),
   );
 }
+
+RealmFunction _parseRealmFunction(Map<String, Object?> functionJson) {
+  final parameters = _parseRealmValues(functionJson['Params']);
+  final isCrossing =
+      parameters.isNotEmpty && _isRealmType(parameters.first.type);
+  return RealmFunction(
+    name: functionJson['FuncName']! as String,
+    isCrossing: isCrossing,
+    parameters: isCrossing ? parameters.sublist(1) : parameters,
+    results: _parseRealmValues(functionJson['Results']),
+  );
+}
+
+// vm/qfuncs spells out the built-in realm type as its method set rather
+// than naming it. Its `.seal` method starts with a dot, which Gno's parser
+// rejects in source, so no interface a realm declares can match.
+bool _isRealmType(String type) => type.startsWith('interface {.seal func();');
 
 // vm/qfuncs writes an empty list of parameters or results as null.
 List<RealmValue> _parseRealmValues(Object? valuesJson) => [
