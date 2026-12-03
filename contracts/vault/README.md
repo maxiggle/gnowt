@@ -93,3 +93,4 @@ chain or keybase, such as a local gnodev to rehearse on.
 
 | Version | Chain | Package path | Transaction hash |
 |---|---|---|---|
+| v1 | onyx-1, height 1605829 | [`gno.land/r/g16pt0x30c0h04r42hnu37uwrprr7qmu67edsezg/vault/v1`](https://onyx.testnets.gno.land/r/g16pt0x30c0h04r42hnu37uwrprr7qmu67edsezg/vault/v1) | `/fX0OWtpQ2cJXCllp+24Qg3ynjiyx1/Net8PbtvcCXc=` |
