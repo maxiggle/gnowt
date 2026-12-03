@@ -51,6 +51,16 @@ void main() {
     expect(sendViewModel.errorMessage, isNotNull);
   });
 
+  test('reviewSend rejects an address with one mistyped character', () {
+    sendViewModel.reviewSend(
+      recipientAddress: 'g1us8428u2a5satrlxzagqqa5m6vmuze025anjlk',
+      gnotAmountText: '1',
+    );
+
+    expect(sendViewModel.stage, SendStage.editing);
+    expect(sendViewModel.errorMessage, contains('typos'));
+  });
+
   test('reviewSend rejects an amount it cannot parse', () {
     sendViewModel.reviewSend(
       recipientAddress: _recipientAddress,
