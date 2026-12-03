@@ -59,6 +59,10 @@ class FakeGnoRpcClient implements GnoRpcClient {
     sequence: 3,
   );
   final broadcastTransactions = <Uint8List>[];
+  List<Coin> balances = [
+    Coin(denomination: 'ugnot', amount: BigInt.from(5000000)),
+  ];
+  RpcRequestException? nextRequestFailure;
 
   @override
   Uri get rpcUrl => Uri.parse('http://fake-rpc');
@@ -78,6 +82,14 @@ class FakeGnoRpcClient implements GnoRpcClient {
       gasWanted: 2000000,
       gasUsed: 61000,
     );
+  }
+
+  @override
+  Future<List<Coin>> fetchBalances(String address) async {
+    final requestFailure = nextRequestFailure;
+    nextRequestFailure = null;
+    if (requestFailure != null) throw requestFailure;
+    return balances;
   }
 
   @override
