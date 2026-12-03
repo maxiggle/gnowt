@@ -34,6 +34,9 @@ There is one seed per app. `storeSeed` refuses to replace it
 biometrics change, the hardware key is destroyed and `useSeed` throws
 `SeedInvalidatedException`: restore from the recovery phrase.
 
+On iOS, the host app must set `NSFaceIDUsageDescription` in its
+`Info.plist`, and the device must have a passcode and enrolled biometrics.
+
 ## Threat model
 
 Hardware-protected, not hardware-signed. The secure hardware wraps the seed;
@@ -46,3 +49,7 @@ seed bytes with zeros right after.
 flutter test                 # Dart API with a fake platform
 cd example && flutter test integration_test   # on a device or simulator
 ```
+
+The iOS simulator cannot create a Secure Enclave key guarded by biometrics,
+so storing and unlocking a seed is only testable on a physical iPhone. The
+XCTests in `example/ios/RunnerTests` cover the rest on a simulator.
