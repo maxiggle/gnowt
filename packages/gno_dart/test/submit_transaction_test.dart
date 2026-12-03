@@ -17,6 +17,8 @@ import 'gno_rpc_client_test.dart' show createClientAnsweringWith, rpcUrl;
 // - submitRejected: the next send with 100,000 gas, refused by check_tx.
 // - acceptedTransactionConfirmed: the tx lookup of the accepted send, which
 //   landed at height 3.
+// - submitAlreadyInCache: broadcast_tx_sync of a send already submitted,
+//   both while it waited for a block and after one included it.
 const submitAcceptedResponse = '''
 {
   "jsonrpc": "2.0",
@@ -76,6 +78,18 @@ const acceptedTransactionConfirmedResponse = '''
 }
 ''';
 
+const submitAlreadyInCacheResponse = '''
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "error": {
+    "code": -32603,
+    "message": "Internal error",
+    "data": "Tx already exists in cache"
+  }
+}
+''';
+
 final Uint8List acceptedTransactionHash = base64.decode(
   'SMgq1jvwlMxMFCquZNva68l9Jp2SZ+hMsVw/trqaTKk=',
 );
@@ -120,6 +134,25 @@ void main() {
 
       expect(
         await client.submitTransaction(transactionBytes),
+        acceptedTransactionHash,
+      );
+    });
+
+    test('returns the hash when the node already holds it', () async {
+      final (client, _) = createClientAnsweringWith(
+        submitAlreadyInCacheResponse,
+      );
+      // The accepted send, as acceptedTransactionConfirmed records it.
+      final acceptedTransactionBytes = base64.decode(
+        'Cm0KDS9iYW5rLk1zZ1NlbmQSXAooZzFqZzhtdHV0dTlraGhmd2M0bnhtdWhjcGZ0ZjBwYW'
+        'pkaGZ2c3FmNRIoZzF1czg0Mjh1MmE1c2F0cmx4emFncXFhNW02dm11emUwMjVhbmpsahoG'
+        'MXVnbm90EhMIgJL0ARIMMTAwMDAwMHVnbm90Gn4KOgoTL3RtLlB1YktleVNlY3AyNTZrMR'
+        'IjCiED4WE22xceMt9ImTWUHwVuIviYY+NznQq3zUnsQoOcnbISQCqatZezn31KiNqjg64N'
+        'CSTYU9DxaBApYfmp4OPdHXnpMpShiGipSk+OfrkhSBcKkDUwMg7sH1QhAXRcaBpUbxw=',
+      );
+
+      expect(
+        await client.submitTransaction(acceptedTransactionBytes),
         acceptedTransactionHash,
       );
     });
