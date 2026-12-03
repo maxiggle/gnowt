@@ -6,6 +6,56 @@ broadcasts them, with no Go runtime.
 
 It does not import Flutter, so it runs in apps, on servers and in CLIs.
 
+## Usage
+
+```dart
+final rpcClient = GnoRpcClient(
+  Uri.parse('https://rpc.onyx.testnets.gno.land:443'),
+);
+
+// Import: reject a mistyped recovery phrase before deriving its wallet.
+validateMnemonic(mnemonicUtf8Bytes); // throws InvalidMnemonicException
+
+// Read: balances, the chain the node serves, and realms.
+final balances = await rpcClient.fetchBalances(address);
+final nodeStatus = await rpcClient.fetchNodeStatus(); // chainId: onyx-1
+final markdown = await rpcClient.renderRealm('gno.land/r/sys/users');
+final isTaken = await rpcClient.evaluateRealmExpression(
+  'gno.land/r/sys/users',
+  'IsNameTaken("alice")',
+); // Gno text form, such as (true bool)
+
+// Send: check the recipient, sign, submit, then wait for a block.
+if (!isValidAddress(recipientAddress)) return;
+final amountInUgnot = parseGnotAmountToUgnot('1.5')!; // 1500000
+final account = await rpcClient.fetchAccount(address);
+final signedTransaction = await signTransaction(
+  Transaction(
+    messages: [
+      MsgSend(
+        fromAddress: address,
+        toAddress: recipientAddress,
+        amountInUgnot: amountInUgnot,
+      ),
+    ],
+    fee: const TransactionFee(gasWanted: 2000000, gasFeeInUgnot: 1000000),
+  ),
+  signer: signer,
+  chainId: nodeStatus.chainId,
+  accountNumber: account.accountNumber,
+  sequence: account.sequence,
+);
+final transactionHash = await rpcClient.submitTransaction(
+  encodeSignedTransactionToAminoBinary(signedTransaction),
+);
+final confirmedTransaction = await rpcClient.waitForTransaction(
+  transactionHash,
+);
+```
+
+`fetchRealmFunctions` lists a realm's functions with their parameter names
+and types, to label `MsgCall` arguments in a transaction preview.
+
 ## Key storage
 
 The SDK never stores or loads keys. Callers pass signing in through a
@@ -18,4 +68,5 @@ dart test
 ```
 
 Tests check results byte for byte against values produced by `gnokey`,
-written directly into each test.
+written directly into each test. RPC tests replay raw responses captured
+from a local `gnodev` or from onyx-1, as each test notes.
