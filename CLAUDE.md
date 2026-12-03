@@ -1,8 +1,9 @@
 # gnowt
 
-Mobile wallet for gno.land whose secp256k1 key is protected by the phone's secure
-hardware (Secure Enclave on iOS, StrongBox/TEE on Android), unlocked by biometrics
-for every signature. Built for the Gnome Tavern Hackathon.
+A toolkit for building secure gno.land mobile apps in Flutter, and gnowt, the
+reference wallet built on it. The wallet's secp256k1 key is protected by the phone's
+secure hardware (Secure Enclave on iOS, StrongBox/TEE on Android), unlocked by
+biometrics for every signature. Built for the Gnome Tavern Hackathon.
 
 Source of truth: "gnowt: project spec and engineering rules" (Nov 25, 2026). This file
 condenses it; when they disagree, the spec wins — flag the conflict.
@@ -26,17 +27,27 @@ refactoring code in this repo. In short:
 
 ## Scope
 
+The packages are the product; the wallet is the demo that proves them.
+
 Goals:
 - Pure Dart SDK (`gno_dart`) that reads from gno.land, builds, signs and broadcasts
-  transactions, with no Go runtime.
-- Key protected by secure hardware, biometric approval per signature.
+  transactions, with no Go runtime. Published to pub.dev with usage examples, so
+  other Dart and Flutter developers can build on it.
+- Key protected by secure hardware, biometric approval per signature, packaged as
+  the reusable `gnowt_store` plugin.
 - Vault realm on onyx-1 with a daily spend limit and a guardian approving larger
-  withdrawals.
+  withdrawals, written as a pattern other projects can reuse.
+- Reference wallet (`apps/wallet`) built only on the public package APIs.
 - Demo: Face ID approval on a phone → confirmed transaction visible on gnoweb.
 
-Non-goals (do not build): gas estimation, event subscriptions, message types beyond
-`MsgCall` and `MsgSend`, signing inside secure hardware (key is hardware-*wrapped*, not
-hardware-*signed*), Ethereum or other chains, Bazel.
+Non-goals for the hackathon (do not build yet): event subscriptions, message types
+beyond `MsgCall` and `MsgSend`, signing inside secure hardware (key is
+hardware-*wrapped*, not hardware-*signed*), Ethereum or other chains, Bazel. Gas uses
+measured fixed values per transaction type until simulation lands.
+
+Roadmap after the hackathon: gas simulation and estimation in `gno_dart`; a
+production wallet that receives stablecoins from other chains once a bridge to
+gno.land carries them.
 
 Milestones: first phone-signed tx confirmed on onyx-1 by **Dec 7**. If SDK signatures
 don't match gnokey by **Dec 1**, fall back to binding `gnoclient` via gomobile.
