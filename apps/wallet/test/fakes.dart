@@ -58,7 +58,9 @@ class FakeGnoRpcClient implements GnoRpcClient {
     accountNumber: 7,
     sequence: 3,
   );
-  final broadcastTransactions = <Uint8List>[];
+  final submittedTransactions = <Uint8List>[];
+  final submittedTransactionHash = Uint8List.fromList([0xab, 0x01]);
+  bool isConfirmationSlow = false;
   List<Coin> balances = [
     Coin(denomination: 'ugnot', amount: BigInt.from(5000000)),
   ];
@@ -73,12 +75,25 @@ class FakeGnoRpcClient implements GnoRpcClient {
       account ?? (throw AccountNotFoundException(address));
 
   @override
-  Future<ConfirmedTransaction> broadcastTransaction(
-    Uint8List transactionBytes,
-  ) async {
-    broadcastTransactions.add(transactionBytes);
+  Future<Uint8List> submitTransaction(Uint8List transactionBytes) async {
+    submittedTransactions.add(transactionBytes);
+    return submittedTransactionHash;
+  }
+
+  @override
+  Future<ConfirmedTransaction> waitForTransaction(
+    Uint8List transactionHash, {
+    Duration timeout = const Duration(seconds: 30),
+    Duration pollInterval = const Duration(seconds: 1),
+  }) async {
+    if (isConfirmationSlow) {
+      throw TransactionConfirmationTimeoutException(
+        transactionHash,
+        timeout: timeout,
+      );
+    }
     return ConfirmedTransaction(
-      transactionHash: Uint8List.fromList([0xab, 0x01]),
+      transactionHash: transactionHash,
       blockHeight: 1234,
       gasWanted: 2000000,
       gasUsed: 61000,

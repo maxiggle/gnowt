@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:gno_dart/gno_dart.dart';
 import 'package:gnowt_store/gnowt_store.dart';
 import 'package:wallet/src/hardware_wrapped_signer.dart';
+import 'package:wallet/src/hex_encoding.dart';
 import 'package:wallet/src/onyx_network.dart';
 
 enum SendStage { editing, reviewing, sending, confirmed }
@@ -105,9 +106,10 @@ class SendViewModel extends ChangeNotifier {
       accountNumber: account.accountNumber,
       sequence: account.sequence,
     );
-    return _rpcClient.broadcastTransaction(
+    final transactionHash = await _rpcClient.submitTransaction(
       encodeSignedTransactionToAminoBinary(signedTransaction),
     );
+    return _rpcClient.waitForTransaction(transactionHash);
   }
 }
 
@@ -126,6 +128,9 @@ String _describeSendFailure(Exception exception) => switch (exception) {
         'fee, and the wallet holds ${formatUgnotAsGnot(balanceInUgnot)} GNOT.',
   AccountNotFoundException() =>
     'This address has no GNOT on onyx-1 yet. Fund it from the faucet first.',
+  TransactionConfirmationTimeoutException(:final transactionHash) =>
+    'Submitted, but no block has included it yet. Before sending again, '
+        'look up transaction ${encodeHexUppercase(transactionHash)}.',
   TransactionRejectedException(:final errorType) =>
     'onyx-1 rejected the transaction: $errorType',
   RpcRequestException() =>

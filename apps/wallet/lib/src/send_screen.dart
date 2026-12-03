@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:gno_dart/gno_dart.dart';
+import 'package:wallet/src/hex_encoding.dart';
 import 'package:wallet/src/onyx_network.dart';
 import 'package:wallet/src/send_view_model.dart';
 
@@ -113,7 +114,7 @@ class _SendScreenState extends State<SendScreen> {
       Text('Sent', style: Theme.of(context).textTheme.titleMedium),
       _PreviewRow(
         label: 'Transaction hash',
-        value: _encodeHex(confirmedTransaction.transactionHash),
+        value: encodeHexUppercase(confirmedTransaction.transactionHash),
       ),
       _PreviewRow(
         label: 'Block',
@@ -164,8 +165,3 @@ class _PreviewRow extends StatelessWidget {
     ),
   );
 }
-
-String _encodeHex(List<int> bytes) => bytes
-    .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
-    .join()
-    .toUpperCase();
