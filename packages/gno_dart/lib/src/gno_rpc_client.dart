@@ -3,6 +3,11 @@ import 'dart:typed_data';
 
 import 'package:gno_dart/src/rpc_exceptions.dart';
 import 'package:http/http.dart' as http;
+import 'package:pointycastle/digests/sha256.dart';
+
+// The JSON-RPC error data tm2 returns when its mempool cache already holds
+// the transaction: it is waiting for a block or already in one.
+const _transactionInCacheErrorData = 'Tx already exists in cache';
 
 /// The on-chain state of an address that signing needs.
 ///
@@ -376,6 +381,10 @@ class GnoRpcClient {
   /// it. Unlike [broadcastTransaction], this cannot time out while the
   /// network is slow to make blocks.
   ///
+  /// Submitting the same bytes again, for example after a timeout, also
+  /// returns the hash when the node already holds the transaction, so the
+  /// caller can go on waiting for it.
+  ///
   /// ```dart
   /// final transactionHash = await rpcClient.submitTransaction(
   ///   transactionBytes,
@@ -389,9 +398,16 @@ class GnoRpcClient {
   /// refuses the transaction (for example for too little gas or a wrong
   /// sequence), and [RpcRequestException] if the request fails.
   Future<Uint8List> submitTransaction(Uint8List transactionBytes) async {
-    final broadcastResult = await _callRpcMethod('broadcast_tx_sync', {
-      'tx': base64.encode(transactionBytes),
-    });
+    final Map<String, Object?> broadcastResult;
+    try {
+      broadcastResult = await _callRpcMethod('broadcast_tx_sync', {
+        'tx': base64.encode(transactionBytes),
+      });
+    } on RpcRequestException catch (exception) {
+      if (!exception.message.endsWith(_transactionInCacheErrorData)) rethrow;
+      // tm2 identifies a transaction by the SHA-256 of its bytes.
+      return SHA256Digest().process(transactionBytes);
+    }
     final error = broadcastResult['error'] as Map<String, Object?>?;
     if (error != null) {
       throw TransactionRejectedException(
