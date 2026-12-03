@@ -40,6 +40,27 @@ void main() {
     expect(seedStore.promptReasons, isEmpty);
   });
 
+  test('importWallet names a misspelled word', () async {
+    final words = testMnemonic.split(' ')..[4] = 'drafts';
+
+    await walletSetup.importWallet(words.join(' '));
+
+    expect(walletSetup.importErrorMessage, contains('Word 5'));
+    expect(walletSetup.publicKey, isNull);
+    expect(seedStore.promptReasons, isEmpty);
+  });
+
+  test('importWallet rejects swapped words by their checksum', () async {
+    final words = testMnemonic.split(' ');
+    final swappedWords = [words[1], words[0], ...words.skip(2)];
+
+    await walletSetup.importWallet(swappedWords.join(' '));
+
+    expect(walletSetup.importErrorMessage, contains('swapped'));
+    expect(walletSetup.publicKey, isNull);
+    expect(seedStore.promptReasons, isEmpty);
+  });
+
   test('importWallet keeps no wallet when the prompt is cancelled', () async {
     seedStore.nextPromptFailure = const BiometricCancelledException();
 
