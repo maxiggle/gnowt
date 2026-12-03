@@ -4,9 +4,6 @@ import 'package:gnowt_store/gnowt_store.dart';
 import 'package:wallet/src/hardware_wrapped_signer.dart';
 import 'package:wallet/src/onyx_network.dart';
 
-// A g1 address is bech32: g1, 32 data characters and a 6-character checksum.
-final _gnoAddressPattern = RegExp(r'^g1[02-9ac-hj-np-z]{38}$');
-
 enum SendStage { editing, reviewing, sending, confirmed }
 
 /// Sending ugnot: fill in, review the preview, approve with biometrics.
@@ -36,8 +33,9 @@ class SendViewModel extends ChangeNotifier {
   }) {
     final trimmedRecipientAddress = recipientAddress.trim();
     final amountInUgnot = parseGnotAmountToUgnot(gnotAmountText);
-    if (!_gnoAddressPattern.hasMatch(trimmedRecipientAddress)) {
-      errorMessage = 'Enter a gno.land address starting with g1.';
+    if (!isValidAddress(trimmedRecipientAddress)) {
+      errorMessage =
+          'That is not a valid gno.land address. Check it for typos.';
     } else if (amountInUgnot == null || amountInUgnot == 0) {
       errorMessage = 'Enter an amount in GNOT, such as 1.5.';
     } else {
