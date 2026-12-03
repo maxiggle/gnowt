@@ -84,10 +84,11 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: stable
-      - name: Install gno
+      # gnokey and gnodev run the vault realm's integration test.
+      - name: Install gno, gnokey and gnodev
         run: |
           git clone --depth 1 --branch "$GNO_VERSION" https://github.com/gnolang/gno.git "$RUNNER_TEMP/gno"
-          make -C "$RUNNER_TEMP/gno" install.gno
+          make -C "$RUNNER_TEMP/gno" install.gno install.gnokey install.gnodev
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Test changed modules at every commit
         env:

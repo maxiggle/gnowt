@@ -2,5 +2,5 @@
 # Columns (tab-separated): module path, test command run inside that path.
 packages/gno_dart	dart test
 packages/gnowt_store	flutter test
-contracts/vault	if ls *.gno >/dev/null 2>&1; then gno test .; else echo "no gno files yet"; fi
+contracts/vault	if ls *.gno >/dev/null 2>&1; then gno test . && integration/deploy_and_call.sh; else echo "no gno files yet"; fi
 apps/wallet	flutter test
