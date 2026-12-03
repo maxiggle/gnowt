@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 /// Thrown when the node cannot be reached or answers with an HTTP error or a
 /// JSON-RPC error instead of a result.
 ///
@@ -107,4 +109,31 @@ class TransactionRejectedException implements Exception {
   String toString() =>
       'TransactionRejectedException: $errorType'
       '${isIncludedInBlock ? ' in block $blockHeight' : ''}';
+}
+
+/// Thrown when no block on the node holds a transaction with the given
+/// hash: it is still pending, was dropped, or never existed.
+///
+/// ```dart
+/// try {
+///   await rpcClient.fetchTransaction(transactionHash);
+/// } on TransactionNotFoundException {
+///   // Not in a block yet; try again after the next block.
+/// }
+/// ```
+class TransactionNotFoundException implements Exception {
+  /// Creates the exception for the transaction with [transactionHash].
+  const TransactionNotFoundException(this.transactionHash);
+
+  /// SHA-256 hash of the transaction that was looked up.
+  final Uint8List transactionHash;
+
+  @override
+  String toString() {
+    final transactionHashHex = transactionHash
+        .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+        .join();
+    return 'TransactionNotFoundException: no block holds transaction '
+        '$transactionHashHex';
+  }
 }
