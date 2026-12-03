@@ -49,10 +49,19 @@ The current version is in `VERSION`; tags look like `vault-realm-v0.1.0`.
 gno test .
 ```
 
-Integration tests deploy and call the realm on a local `gnodev` chain.
-Start gnodev without this package and deploy it with `gnokey maketx addpkg`:
-gnodev type-checks packages given on its command line before it loads
-`gno.land/p/nt/avl/v0`, and refuses the realm.
+The integration test deploys the realm to a fresh local `gnodev` chain and
+calls it with `gnokey` as the wallet does: open, deposit, withdraw within and
+above the limit, then a guardian-approved withdrawal. It needs `gnodev`,
+`gnokey` and `curl`, uses throwaway keys, and listens on port 26757 unless
+`VAULT_TEST_RPC_PORT` is set.
+
+```bash
+integration/deploy_and_call.sh
+```
+
+It starts gnodev without this package and deploys it with
+`gnokey maketx addpkg`: gnodev type-checks packages given on its command
+line before it loads `gno.land/p/nt/avl/v0`, and refuses the realm.
 
 ## Deploying
 
