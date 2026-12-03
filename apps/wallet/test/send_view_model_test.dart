@@ -91,7 +91,7 @@ void main() {
     await sendViewModel.approveAndSend();
 
     expect(seedStore.promptReasons, ['Send 1.5 GNOT']);
-    expect(rpcClient.broadcastTransactions, hasLength(1));
+    expect(rpcClient.submittedTransactions, hasLength(1));
     expect(sendViewModel.stage, SendStage.confirmed);
     expect(sendViewModel.confirmedTransaction!.blockHeight, 1234);
   });
@@ -107,7 +107,7 @@ void main() {
 
       await sendViewModel.approveAndSend();
 
-      expect(rpcClient.broadcastTransactions, isEmpty);
+      expect(rpcClient.submittedTransactions, isEmpty);
       expect(sendViewModel.stage, SendStage.reviewing);
       expect(sendViewModel.errorMessage, isNotNull);
     },
@@ -139,7 +139,7 @@ void main() {
       await sendViewModel.approveAndSend();
 
       expect(seedStore.promptReasons, isEmpty);
-      expect(rpcClient.broadcastTransactions, isEmpty);
+      expect(rpcClient.submittedTransactions, isEmpty);
       expect(sendViewModel.errorMessage, contains('test11'));
     },
   );
@@ -160,6 +160,23 @@ void main() {
       expect(seedStore.promptReasons, isEmpty);
       expect(sendViewModel.errorMessage, contains('needs 2 GNOT'));
       expect(sendViewModel.errorMessage, contains('holds 1.5 GNOT'));
+    },
+  );
+
+  test(
+    'approveAndSend shows the hash when no block confirms it in time',
+    () async {
+      rpcClient.isConfirmationSlow = true;
+      sendViewModel.reviewSend(
+        recipientAddress: _recipientAddress,
+        gnotAmountText: '1',
+      );
+
+      await sendViewModel.approveAndSend();
+
+      expect(rpcClient.submittedTransactions, hasLength(1));
+      expect(sendViewModel.stage, SendStage.reviewing);
+      expect(sendViewModel.errorMessage, contains('AB01'));
     },
   );
 }
