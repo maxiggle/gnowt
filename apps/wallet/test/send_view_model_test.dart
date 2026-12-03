@@ -61,6 +61,16 @@ void main() {
     expect(sendViewModel.errorMessage, isNotNull);
   });
 
+  test('reviewSend rejects a zero amount', () {
+    sendViewModel.reviewSend(
+      recipientAddress: _recipientAddress,
+      gnotAmountText: '0',
+    );
+
+    expect(sendViewModel.stage, SendStage.editing);
+    expect(sendViewModel.errorMessage, isNotNull);
+  });
+
   test('approveAndSend prompts once, then broadcasts', () async {
     sendViewModel.reviewSend(
       recipientAddress: _recipientAddress,

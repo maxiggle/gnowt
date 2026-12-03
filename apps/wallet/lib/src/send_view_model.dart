@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:gno_dart/gno_dart.dart';
 import 'package:gnowt_store/gnowt_store.dart';
-import 'package:wallet/src/gnot_amount.dart';
 import 'package:wallet/src/hardware_wrapped_signer.dart';
 import 'package:wallet/src/onyx_network.dart';
 
@@ -39,7 +38,7 @@ class SendViewModel extends ChangeNotifier {
     final amountInUgnot = parseGnotAmountToUgnot(gnotAmountText);
     if (!_gnoAddressPattern.hasMatch(trimmedRecipientAddress)) {
       errorMessage = 'Enter a gno.land address starting with g1.';
-    } else if (amountInUgnot == null) {
+    } else if (amountInUgnot == null || amountInUgnot == 0) {
       errorMessage = 'Enter an amount in GNOT, such as 1.5.';
     } else {
       errorMessage = null;
