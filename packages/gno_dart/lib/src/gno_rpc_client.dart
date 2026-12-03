@@ -140,6 +140,33 @@ class RealmValue {
   final String type;
 }
 
+/// Which chain a node serves and how far it has synced.
+///
+/// ```dart
+/// final nodeStatus = await rpcClient.fetchNodeStatus();
+/// if (nodeStatus.chainId != 'onyx-1') {
+///   throw StateError('Connected to ${nodeStatus.chainId}, not onyx-1');
+/// }
+/// ```
+class NodeStatus {
+  /// Creates the status of a node serving [chainId].
+  const NodeStatus({
+    required this.chainId,
+    required this.latestBlockHeight,
+    required this.latestBlockTime,
+  });
+
+  /// The chain the node serves, which signatures must commit to, such as
+  /// `onyx-1`.
+  final String chainId;
+
+  /// Height of the newest block the node has.
+  final int latestBlockHeight;
+
+  /// When that block was made, in UTC.
+  final DateTime latestBlockTime;
+}
+
 /// Reads from and broadcasts to a gno.land node over its JSON-RPC API.
 ///
 /// ```dart
@@ -162,6 +189,27 @@ class GnoRpcClient {
   final Uri rpcUrl;
 
   final http.Client _httpClient;
+
+  /// Fetches the chain id and latest block of the node.
+  ///
+  /// Check the chain id before signing, since a signature for one chain is
+  /// invalid on another.
+  ///
+  /// ```dart
+  /// final nodeStatus = await rpcClient.fetchNodeStatus();
+  /// print('${nodeStatus.chainId} at ${nodeStatus.latestBlockHeight}');
+  /// ```
+  ///
+  /// Throws [RpcRequestException] if the request fails.
+  Future<NodeStatus> fetchNodeStatus() async {
+    final statusResult = await _callRpcMethod('status', {});
+    final syncInfo = _readJsonObject(statusResult, 'sync_info');
+    return NodeStatus(
+      chainId: _readJsonObject(statusResult, 'node_info')['network']! as String,
+      latestBlockHeight: int.parse(syncInfo['latest_block_height']! as String),
+      latestBlockTime: DateTime.parse(syncInfo['latest_block_time']! as String),
+    );
+  }
 
   /// Fetches the account number and sequence of [address].
   ///
