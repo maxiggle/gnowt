@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gno_dart/gno_dart.dart';
 import 'package:gnowt_store/gnowt_store.dart';
 import 'package:wallet/src/send_view_model.dart';
 import 'package:wallet/src/wallet_setup_view_model.dart';
@@ -140,6 +141,25 @@ void main() {
       expect(seedStore.promptReasons, isEmpty);
       expect(rpcClient.broadcastTransactions, isEmpty);
       expect(sendViewModel.errorMessage, contains('test11'));
+    },
+  );
+
+  test(
+    'approveAndSend does not prompt without funds for amount and fee',
+    () async {
+      rpcClient.balances = [
+        Coin(denomination: 'ugnot', amount: BigInt.from(1500000)),
+      ];
+      sendViewModel.reviewSend(
+        recipientAddress: _recipientAddress,
+        gnotAmountText: '1',
+      );
+
+      await sendViewModel.approveAndSend();
+
+      expect(seedStore.promptReasons, isEmpty);
+      expect(sendViewModel.errorMessage, contains('needs 2 GNOT'));
+      expect(sendViewModel.errorMessage, contains('holds 1.5 GNOT'));
     },
   );
 }
