@@ -8,9 +8,6 @@ biometrics for every signature. Built for the Gnome Tavern Hackathon.
 Source of truth: "gnowt: project spec and engineering rules" (Nov 25, 2026). This file
 condenses it; when they disagree, the spec wins — flag the conflict.
 
-Agreed deviations from the spec:
-- `variance_keystore` is renamed `gnowt_store` (GNS), commit scope `gnowt-store`.
-
 ## How to work
 
 Use the `andrej-karpathy-skills:karpathy-guidelines` skill whenever writing, reviewing or
@@ -62,7 +59,6 @@ packages/gnowt_store/         Flutter plugin (GNS), hardware-wrapped seeds scope
 contracts/vault/              Gno realm on onyx-1                  scope: vault-realm
 tools/format/                 format.sh, format_check.sh           scope: tools
 tools/git-hooks/              pre-commit, commit-msg               scope: tools
-tools/golden-vectors/         gnokey scripts producing test vectors scope: tools
 .github/workflows/ci.yml                                           scope: ci
 pubspec.yaml                  Dart workspace root (Melos)          scope: repo
 ```
@@ -176,10 +172,10 @@ Every name says what it is or does without reading its body.
 | vault realm | limits, guardian approval, `Render()` | deploy + call on `gnodev` | `gno test` |
 | wallet app | view models | one end-to-end flow on device | `flutter test`, `integration_test` |
 
-Golden vectors: `tools/golden-vectors` uses `gnokey maketx` (no `-broadcast`) and
-`gnokey sign` with fixed test mnemonics. JSON fixtures live in
-`packages/gno_dart/test/fixtures/` and record the gnokey version. `gno_dart` must
-reproduce every vector byte for byte; a mismatch blocks merging.
+Golden vectors: transactions built with `gnokey maketx` (no `-broadcast`) and signed
+with `gnokey sign` using the public gnodev test1 mnemonic, copied into the `gno_dart`
+tests with the gnokey version that produced them. `gno_dart` must reproduce every
+vector byte for byte; a mismatch blocks merging.
 
 Done means: atomic Conventional Commits; commitlint, format and analysis clean; tests of
 every changed module pass at each commit; golden vectors match; naming rules followed;
@@ -199,8 +195,8 @@ the time it takes to sign.
 3. Every signature needs its own biometric approval. No session caching of the seed.
 4. Show a readable transaction preview (realm, function, arguments, amount, fee)
    before the biometric prompt. No blind signing.
-5. Test mnemonics are the only secrets allowed in the repo: in `test/fixtures/`,
-   marked `TEST ONLY`, never holding real funds.
+5. Test mnemonics are the only secrets allowed in the repo: in test files, marked
+   `TEST ONLY`, never holding real funds.
 6. Keys, `.env` files and keystores are gitignored; gitleaks runs in CI.
 7. Security-sensitive changes (gnowt_store native code, signing in `gno_dart`) get a
    second read before merging — point them out to the user explicitly.
