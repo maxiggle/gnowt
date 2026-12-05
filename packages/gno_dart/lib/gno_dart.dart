@@ -11,6 +11,7 @@ export 'src/mnemonic_validation.dart';
 export 'src/rpc_exceptions.dart';
 export 'src/sign_bytes.dart';
 export 'src/signed_transaction.dart';
+export 'src/token_amount.dart';
 export 'src/transaction.dart';
 export 'src/transaction_signature.dart';
 export 'src/transaction_signer.dart';
