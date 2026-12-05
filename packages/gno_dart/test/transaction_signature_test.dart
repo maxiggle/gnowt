@@ -14,8 +14,8 @@ Uint8List deriveTestOnlyPrivateKey() => derivePrivateKeyFromSeed(
   deriveSeedFromMnemonic(Uint8List.fromList(utf8.encode(testOnlyMnemonic))),
 );
 
-// Sign bytes and expected signatures come from the golden vectors in
-// test/fixtures, produced by gnokey v1.8.0 (gnokey sign).
+// Sign bytes and expected signatures are golden vectors produced by
+// gnokey v1.8.0 (gnokey sign).
 void main() {
   group('createTransactionSignature', () {
     final goldenVectors = {

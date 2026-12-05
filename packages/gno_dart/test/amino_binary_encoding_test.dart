@@ -13,8 +13,8 @@ final Uint8List signerPublicKey = base64.decode(
   'A+FhNtsXHjLfSJk1lB8FbiL4mGPjc50Kt81J7EKDnJ2y',
 );
 
-// Signatures and expected bytes come from the golden vectors in
-// test/fixtures: what gnokey v1.8.0 signs and broadcasts for each transaction.
+// Signatures and expected bytes are golden vectors: what gnokey v1.8.0
+// signs and broadcasts for each transaction.
 void main() {
   group('encodeSignedTransactionToAminoBinary', () {
     test('matches gnokey for a MsgSend', () {
