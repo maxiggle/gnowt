@@ -66,6 +66,11 @@ class FakeGnoRpcClient implements GnoRpcClient {
   ];
   RpcRequestException? nextRequestFailure;
   String chainId = 'onyx-1';
+  TransactionFee estimatedFee = const TransactionFee(
+    gasWanted: 979281,
+    gasFeeInUgnot: 1078,
+  );
+  TransactionSimulationFailedException? simulationFailure;
 
   @override
   Uri get rpcUrl => Uri.parse('http://fake-rpc');
@@ -114,6 +119,16 @@ class FakeGnoRpcClient implements GnoRpcClient {
     latestBlockHeight: 1234,
     latestBlockTime: DateTime.utc(2026, 12, 3),
   );
+
+  @override
+  Future<TransactionFee> estimateTransactionFee(
+    List<TransactionMessage> messages, {
+    required Uint8List publicKey,
+    String memo = '',
+  }) async => switch (simulationFailure) {
+    final failure? => throw failure,
+    null => estimatedFee,
+  };
 
   @override
   void close() {}
