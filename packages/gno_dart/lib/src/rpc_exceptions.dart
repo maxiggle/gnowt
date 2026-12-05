@@ -50,6 +50,7 @@ class AccountNotFoundException implements Exception {
 ///   await rpcClient.fetchAccount('not-an-address');
 /// } on QueryRejectedException catch (exception) {
 ///   print(exception.errorType); // /std.InvalidAddressError
+///   print(exception.reason); // the node's one-line explanation
 /// }
 /// ```
 class QueryRejectedException implements Exception {
@@ -62,6 +63,17 @@ class QueryRejectedException implements Exception {
 
   /// The node's explanation, including its stack trace.
   final String log;
+
+  /// The node's one-line reason for the failure, fit to show a user. For a
+  /// realm that panicked it is the realm's own message, such as
+  /// `vault: balance is too low`; otherwise the node's, such as
+  /// `gas used (311747) exceeds tx's gas wanted (100000) ...`. Falls back to
+  /// [errorType] when the log carries no reason.
+  String get reason => _readReason(log) ?? errorType;
+
+  /// Whether a realm panicked, so [reason] is the realm's own message.
+  bool get isRealmPanic =>
+      _readTrace(log)?.startsWith(_realmPanicPrefix) ?? false;
 
   @override
   String toString() => 'QueryRejectedException: $errorType';
@@ -77,7 +89,7 @@ class QueryRejectedException implements Exception {
 /// try {
 ///   await rpcClient.broadcastTransaction(transactionBytes);
 /// } on TransactionRejectedException catch (exception) {
-///   print(exception.errorType); // for example /std.OutOfGasError
+///   if (exception.isRealmPanic) print(exception.reason); // the realm's message
 /// }
 /// ```
 class TransactionRejectedException implements Exception {
@@ -96,6 +108,17 @@ class TransactionRejectedException implements Exception {
 
   /// The node's explanation, including its stack trace.
   final String log;
+
+  /// The node's one-line reason for the failure, fit to show a user. For a
+  /// realm that panicked it is the realm's own message, such as
+  /// `vault: balance is too low`; otherwise the node's, such as
+  /// `gas used (311747) exceeds tx's gas wanted (100000) ...`. Falls back to
+  /// [errorType] when the log carries no reason.
+  String get reason => _readReason(log) ?? errorType;
+
+  /// Whether a realm panicked, so [reason] is the realm's own message.
+  bool get isRealmPanic =>
+      _readTrace(log)?.startsWith(_realmPanicPrefix) ?? false;
 
   /// Whether the transaction made it into a block, paying its fee and using
   /// its sequence, before it failed.
@@ -168,4 +191,21 @@ class TransactionConfirmationTimeoutException implements Exception {
   String toString() =>
       'TransactionConfirmationTimeoutException: not in a block after '
       '$timeout';
+}
+
+const _realmPanicPrefix = 'VM panic: ';
+
+// tm2 logs the reason as the first line after "Msg Traces:", in the form
+// "    0  <file>:<line> - <reason>". A realm panic's reason can run onto
+// further lines, such as a preprocess stack; only the first is kept.
+final _firstTracePattern = RegExp(r'Msg Traces:\n\s*0\s+\S+ - (.*)');
+
+String? _readTrace(String log) => _firstTracePattern.firstMatch(log)?.group(1);
+
+String? _readReason(String log) {
+  final trace = _readTrace(log);
+  if (trace == null || trace.isEmpty) return null;
+  return trace.startsWith(_realmPanicPrefix)
+      ? trace.substring(_realmPanicPrefix.length)
+      : trace;
 }
