@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:gno_dart/src/address_derivation.dart';
 import 'package:gno_dart/src/gno_rpc_client.dart';
 import 'package:gno_dart/src/rpc_exceptions.dart';
+import 'package:gno_dart/src/transaction.dart';
 
 /// Package path of the realm that registers GRC20 tokens, so wallets can
 /// read any of them the same way.
@@ -18,6 +19,10 @@ final _tokenPathPattern = RegExp(
 // vm/qeval writes a result as its value and type in parentheses.
 final _integerResultPattern = RegExp(r'^\((-?\d+) u?int(?:8|16|32|64)?\)$');
 final _stringResultPattern = RegExp(r'^\((".*") string\)$');
+
+// vm/qfuncs writes a parameter declared as `address` with its universe
+// package; realms that take addresses as strings declare `string`.
+const _addressParameterTypes = {'string', '.uverse.address'};
 
 /// A GRC20 token in the [grc20RegistryPackagePath] registry.
 ///
@@ -52,7 +57,8 @@ class Grc20Token {
   final int decimals;
 }
 
-/// Reads GRC20 tokens through the [grc20RegistryPackagePath] registry.
+/// Reads GRC20 tokens through the [grc20RegistryPackagePath] registry and
+/// builds their transfers.
 extension Grc20TokenQueries on GnoRpcClient {
   /// Fetches the name, symbol and decimals of the token registered at
   /// [tokenPath].
@@ -117,6 +123,87 @@ extension Grc20TokenQueries on GnoRpcClient {
     return _readIntegerResult(balanceResult);
   }
 
+  /// Builds the `MsgCall` that sends [amountInBaseUnits] of the token
+  /// registered at [tokenPath] from [fromAddress] to [toAddress].
+  ///
+  /// Users can only move a token through the `Transfer` function of the
+  /// realm that registered it, and realms declare it in one of two ways:
+  /// `Transfer(to, amount)` for a realm with one token, and
+  /// `Transfer(symbol, to, amount)` for a realm that issues several, such
+  /// as `gno.land/r/demo/defi/grc20factory`. This reads the realm's
+  /// functions to pick the right arguments.
+  ///
+  /// ```dart
+  /// final transfer = await rpcClient.buildGrc20TokenTransfer(
+  ///   'gno.land/r/demo/defi/grc20factory.GBLD',
+  ///   fromAddress: senderAddress,
+  ///   toAddress: recipientAddress,
+  ///   amountInBaseUnits: parseTokenAmountToBaseUnits('2.5', decimals: 6)!,
+  /// );
+  /// final fee = await rpcClient.estimateTransactionFee(
+  ///   [transfer],
+  ///   publicKey: publicKey,
+  /// );
+  /// ```
+  ///
+  /// Throws [InvalidGrc20TokenPathException] for a malformed [tokenPath],
+  /// [InvalidAddressException] for a malformed [toAddress],
+  /// [Grc20TokenNotFoundException] if no token is registered at
+  /// [tokenPath], [UnsupportedGrc20TransferException] if the realm's
+  /// `Transfer` is missing, declared another way, or shared by several
+  /// tokens, and [RpcRequestException] if a request fails.
+  Future<MsgCall> buildGrc20TokenTransfer(
+    String tokenPath, {
+    required String fromAddress,
+    required String toAddress,
+    required BigInt amountInBaseUnits,
+  }) async {
+    final (realmPackagePath, symbol) = _splitTokenPath(tokenPath);
+    decodeAddress(toAddress);
+    final registeredTokenPaths = await _fetchTokenPathsRegisteredBy(
+      realmPackagePath,
+    );
+    if (!registeredTokenPaths.contains(tokenPath)) {
+      throw Grc20TokenNotFoundException(tokenPath);
+    }
+    final transferParameters = await _fetchTransferParameters(
+      tokenPath,
+      realmPackagePath,
+    );
+    final List<String> arguments;
+    if (_isTransferToAmount(transferParameters)) {
+      // Transfer(to, amount) names no token, so it can only be trusted to
+      // move this one when the realm registered no other.
+      if (registeredTokenPaths.length != 1) {
+        throw UnsupportedGrc20TransferException(
+          tokenPath: tokenPath,
+          reason:
+              '$realmPackagePath registers ${registeredTokenPaths.length} '
+              'tokens behind one Transfer(to, amount)',
+        );
+      }
+      arguments = [toAddress, '$amountInBaseUnits'];
+    } else if (_isTransferSymbolToAmount(transferParameters)) {
+      arguments = [symbol, toAddress, '$amountInBaseUnits'];
+    } else {
+      final declaredParameters = transferParameters
+          .map((parameter) => '${parameter.name} ${parameter.type}')
+          .join(', ');
+      throw UnsupportedGrc20TransferException(
+        tokenPath: tokenPath,
+        reason:
+            '$realmPackagePath declares Transfer($declaredParameters), '
+            'not (to, amount) or (symbol, to, amount)',
+      );
+    }
+    return MsgCall(
+      callerAddress: fromAddress,
+      packagePath: realmPackagePath,
+      functionName: 'Transfer',
+      arguments: arguments,
+    );
+  }
+
   Future<String> _evaluateTokenMethod(
     String tokenPath,
     String methodCall,
@@ -133,6 +220,39 @@ extension Grc20TokenQueries on GnoRpcClient {
       }
       rethrow;
     }
+  }
+
+  // Registry keys sort by realm, and '/' follows '.', so one realm's
+  // tokens are exactly the keys from "<path>." up to "<path>/".
+  Future<List<String>> _fetchTokenPathsRegisteredBy(
+    String realmPackagePath,
+  ) async {
+    final tokenPathsResult = await evaluateRealmExpression(
+      grc20RegistryPackagePath,
+      'func() string { tokenPaths := ""; '
+      'GetRegistry().Iterate("$realmPackagePath.", "$realmPackagePath/", '
+      'func(tokenPath string, token any) bool { '
+      r'tokenPaths += tokenPath + "\n"; return false }); '
+      'return tokenPaths }()',
+    );
+    return const LineSplitter().convert(_readStringResult(tokenPathsResult));
+  }
+
+  Future<List<RealmValue>> _fetchTransferParameters(
+    String tokenPath,
+    String realmPackagePath,
+  ) async {
+    final realmFunctions = await fetchRealmFunctions(realmPackagePath);
+    final transferFunction = realmFunctions
+        .where((function) => function.name == 'Transfer' && function.isCrossing)
+        .firstOrNull;
+    if (transferFunction == null) {
+      throw UnsupportedGrc20TransferException(
+        tokenPath: tokenPath,
+        reason: '$realmPackagePath has no Transfer function users can call',
+      );
+    }
+    return transferFunction.parameters;
   }
 }
 
@@ -180,11 +300,54 @@ class Grc20TokenNotFoundException implements Exception {
       'Grc20TokenNotFoundException: no token is registered at $tokenPath';
 }
 
+/// Thrown when a token's realm offers no `Transfer` this SDK can call
+/// safely, so the wallet should not offer to send the token.
+///
+/// ```dart
+/// try {
+///   await rpcClient.buildGrc20TokenTransfer(
+///     tokenPath,
+///     fromAddress: senderAddress,
+///     toAddress: recipientAddress,
+///     amountInBaseUnits: amountInBaseUnits,
+///   );
+/// } on UnsupportedGrc20TransferException catch (exception) {
+///   print(exception.reason);
+/// }
+/// ```
+class UnsupportedGrc20TransferException implements Exception {
+  /// Creates the exception for the token at [tokenPath], for [reason].
+  const UnsupportedGrc20TransferException({
+    required this.tokenPath,
+    required this.reason,
+  });
+
+  /// The token that cannot be sent.
+  final String tokenPath;
+
+  /// Why its realm's `Transfer` cannot be used, fit for a log.
+  final String reason;
+
+  @override
+  String toString() => 'UnsupportedGrc20TransferException: $reason';
+}
+
 (String realmPackagePath, String symbol) _splitTokenPath(String tokenPath) {
   final match = _tokenPathPattern.firstMatch(tokenPath);
   if (match == null) throw InvalidGrc20TokenPathException(tokenPath);
   return (match.group(1)!, match.group(2)!);
 }
+
+bool _isTransferToAmount(List<RealmValue> parameters) =>
+    parameters.length == 2 &&
+    _addressParameterTypes.contains(parameters[0].type) &&
+    parameters[1].type == 'int64';
+
+bool _isTransferSymbolToAmount(List<RealmValue> parameters) =>
+    parameters.length == 3 &&
+    parameters[0].name == 'symbol' &&
+    parameters[0].type == 'string' &&
+    _isTransferToAmount(parameters.sublist(1));
 
 BigInt _readIntegerResult(String resultText) => BigInt.parse(
   _integerResultPattern.firstMatch(resultText.trim())!.group(1)!,

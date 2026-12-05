@@ -95,7 +95,27 @@ final balanceInBaseUnits = await rpcClient.fetchGrc20TokenBalance(
 print(
   formatBaseUnitsAsTokenAmount(balanceInBaseUnits, decimals: token.decimals),
 );
+
+// Send: a MsgCall to the token realm's own Transfer, then estimate, sign
+// and submit it like any other message.
+final transfer = await rpcClient.buildGrc20TokenTransfer(
+  tokenPath,
+  fromAddress: address,
+  toAddress: recipientAddress,
+  amountInBaseUnits: parseTokenAmountToBaseUnits(
+    '2.5',
+    decimals: token.decimals,
+  )!,
+);
 ```
+
+Users can only move a token through its realm's own `Transfer`, and realms
+declare it in different ways. `buildGrc20TokenTransfer` reads the realm's
+functions and supports `Transfer(to, amount)` and
+`Transfer(symbol, to, amount)`. It throws
+`UnsupportedGrc20TransferException` for any other declaration, for a realm
+without `Transfer`, and for a `Transfer(to, amount)` shared by several
+tokens, where it cannot tell which token would move.
 
 ## Key storage
 

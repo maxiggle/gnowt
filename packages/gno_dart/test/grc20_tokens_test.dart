@@ -9,7 +9,33 @@ import 'gno_rpc_client_test.dart' show rpcUrl;
 import 'grc20_token_responses.dart';
 
 const factoryTokenPath = 'gno.land/r/demo/defi/grc20factory.GBLD';
+const wugnotTokenPath = 'gno.land/r/gnoland/wugnot.wugnot';
 const tokenHolderAddress = 'g18x79f550x9vsdglt4ujmkczunnknl0f8hwgadp';
+const recipientAddress = 'g1us8428u2a5satrlxzagqqa5m6vmuze025anjlj';
+
+const Map<String, ({String tokenPaths, String functions})>
+responsesByRealmPackagePath = {
+  'gno.land/r/gnoland/wugnot': (
+    tokenPaths: wugnotTokenPathsResponse,
+    functions: wugnotFunctionsResponse,
+  ),
+  'gno.land/r/demo/defi/grc20factory': (
+    tokenPaths: factoryTokenPathsResponse,
+    functions: factoryFunctionsResponse,
+  ),
+  'gno.land/r/nym-continuum418/arena': (
+    tokenPaths: arenaTokenPathsResponse,
+    functions: arenaFunctionsResponse,
+  ),
+  'gno.land/r/samcrew/launchpad/tokens/v1': (
+    tokenPaths: launchpadTokenPathsResponse,
+    functions: launchpadFunctionsResponse,
+  ),
+  'gno.land/r/g1h4uze80ughjth8g3pv9dqmempg9j29zzktvql4/probea': (
+    tokenPaths: probeaTokenPathsResponse,
+    functions: probeaFunctionsResponse,
+  ),
+};
 
 // Answers each abci_query with the onyx-1 response captured for it, and
 // records each query as its path and decoded data.
@@ -29,6 +55,13 @@ const tokenHolderAddress = 'g18x79f550x9vsdglt4ujmkczunnknl0f8hwgadp';
 }
 
 String answerQuery(String path, String data, String nameResponse) {
+  if (path == 'vm/qfuncs') return responsesByRealmPackagePath[data]!.functions;
+  if (data.contains('GetRegistry().Iterate(')) {
+    return responsesByRealmPackagePath.entries
+        .firstWhere((entry) => data.contains('"${entry.key}."'))
+        .value
+        .tokenPaths;
+  }
   if (data.contains('.NOPE")')) return unknownTokenResponse;
   if (data.endsWith('.GetName()')) return nameResponse;
   if (data.endsWith('.GetSymbol()')) return factoryTokenSymbolResponse;
@@ -130,6 +163,84 @@ void main() {
         throwsA(isA<InvalidAddressException>()),
       );
       expect(queries, isEmpty);
+    });
+  });
+
+  group('buildGrc20TokenTransfer', () {
+    Future<MsgCall> buildTransfer(
+      String tokenPath, {
+      String toAddress = recipientAddress,
+    }) {
+      final (client, _) = createClientAnsweringLikeOnyx();
+      return client.buildGrc20TokenTransfer(
+        tokenPath,
+        fromAddress: tokenHolderAddress,
+        toAddress: toAddress,
+        amountInBaseUnits: BigInt.from(1250000),
+      );
+    }
+
+    Matcher throwsUnsupportedTransfer(String reasonPart) => throwsA(
+      isA<UnsupportedGrc20TransferException>().having(
+        (exception) => exception.reason,
+        'reason',
+        contains(reasonPart),
+      ),
+    );
+
+    test('calls Transfer(to, amount) of a realm with one token', () async {
+      final transfer = await buildTransfer(wugnotTokenPath);
+
+      expect(transfer.callerAddress, tokenHolderAddress);
+      expect(transfer.packagePath, 'gno.land/r/gnoland/wugnot');
+      expect(transfer.functionName, 'Transfer');
+      expect(transfer.arguments, [recipientAddress, '1250000']);
+      expect(transfer.sendInUgnot, 0);
+    });
+
+    test('calls Transfer(symbol, to, amount) of a multi-token realm', () async {
+      final transfer = await buildTransfer(factoryTokenPath);
+
+      expect(transfer.packagePath, 'gno.land/r/demo/defi/grc20factory');
+      expect(transfer.functionName, 'Transfer');
+      expect(transfer.arguments, ['GBLD', recipientAddress, '1250000']);
+    });
+
+    test('refuses Transfer(to, amount) shared by several tokens', () {
+      expect(
+        buildTransfer('gno.land/r/nym-continuum418/arena.EMBR'),
+        throwsUnsupportedTransfer('registers 2 tokens'),
+      );
+    });
+
+    test('refuses a Transfer declared another way', () {
+      expect(
+        buildTransfer('gno.land/r/samcrew/launchpad/tokens/v1.T1'),
+        throwsUnsupportedTransfer('Transfer(id string, to string'),
+      );
+    });
+
+    test('refuses a realm without a Transfer', () {
+      expect(
+        buildTransfer(
+          'gno.land/r/g1h4uze80ughjth8g3pv9dqmempg9j29zzktvql4/probea.PROBEA',
+        ),
+        throwsUnsupportedTransfer('has no Transfer function'),
+      );
+    });
+
+    test('throws Grc20TokenNotFoundException for an unregistered symbol', () {
+      expect(
+        buildTransfer('gno.land/r/demo/defi/grc20factory.NOPE'),
+        throwsA(isA<Grc20TokenNotFoundException>()),
+      );
+    });
+
+    test('rejects a malformed recipient address', () {
+      expect(
+        buildTransfer(wugnotTokenPath, toAddress: 'not-an-address'),
+        throwsA(isA<InvalidAddressException>()),
+      );
     });
   });
 }
