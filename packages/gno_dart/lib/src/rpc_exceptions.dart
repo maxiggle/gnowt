@@ -134,6 +134,44 @@ class TransactionRejectedException implements Exception {
       '${isIncludedInBlock ? ' in block $blockHeight' : ''}';
 }
 
+/// Thrown when a simulated transaction fails, so broadcasting it would fail
+/// the same way. Nothing was signed or sent.
+///
+/// ```dart
+/// try {
+///   await rpcClient.simulateTransaction(transaction, publicKey: publicKey);
+/// } on TransactionSimulationFailedException catch (exception) {
+///   print(exception.reason); // such as insufficient account funds; ...
+/// }
+/// ```
+class TransactionSimulationFailedException implements Exception {
+  /// Creates the exception for an [errorType] the node reported, with its
+  /// [log].
+  const TransactionSimulationFailedException({
+    required this.errorType,
+    required this.log,
+  });
+
+  /// The amino type of the error, such as `/std.InsufficientCoinsError`.
+  final String errorType;
+
+  /// The node's explanation, including its stack trace.
+  final String log;
+
+  /// The node's one-line reason for the failure, fit to show a user. For a
+  /// realm that panicked it is the realm's own message, such as
+  /// `vault: balance is too low`. Falls back to [errorType] when the log
+  /// carries no reason.
+  String get reason => _readReason(log) ?? errorType;
+
+  /// Whether a realm panicked, so [reason] is the realm's own message.
+  bool get isRealmPanic =>
+      _readTrace(log)?.startsWith(_realmPanicPrefix) ?? false;
+
+  @override
+  String toString() => 'TransactionSimulationFailedException: $errorType';
+}
+
 /// Thrown when no block on the node holds a transaction with the given
 /// hash: it is still pending, was dropped, or never existed.
 ///

@@ -65,6 +65,12 @@ try {
 `fetchRealmFunctions` lists a realm's functions with their parameter names
 and types, to label `MsgCall` arguments in a transaction preview.
 
+`simulateTransaction` runs a transaction on the node without signing or
+broadcasting it, with only the signer's public key, and returns the gas it
+used. A transaction that would fail throws
+`TransactionSimulationFailedException` with the same readable `reason`, so
+an app can stop before asking the user to approve.
+
 ## Key storage
 
 The SDK never stores or loads keys. Callers pass signing in through a
