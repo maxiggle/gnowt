@@ -13,33 +13,42 @@ final rpcClient = GnoRpcClient(
   Uri.parse('https://rpc.onyx.testnets.gno.land:443'),
 );
 
+// Create: a new 24-word recovery phrase, as UTF-8 bytes to zero after use.
+final newMnemonicUtf8Bytes = generateMnemonic();
+
 // Import: reject a mistyped recovery phrase before deriving its wallet.
 validateMnemonic(mnemonicUtf8Bytes); // throws InvalidMnemonicException
 
-// Read: balances, the chain the node serves, and realms.
+// Read: balances, the chain the node serves, the gas price and realms.
 final balances = await rpcClient.fetchBalances(address);
 final nodeStatus = await rpcClient.fetchNodeStatus(); // chainId: onyx-1
+final gasPrice = await rpcClient.fetchGasPrice(); // 1 ugnot per 1000 gas
 final markdown = await rpcClient.renderRealm('gno.land/r/sys/users');
 final isTaken = await rpcClient.evaluateRealmExpression(
   'gno.land/r/sys/users',
   'IsNameTaken("alice")',
 ); // Gno text form, such as (true bool)
 
-// Send: check the recipient, sign, submit, then wait for a block.
+// Send: check the recipient, estimate the fee, sign, submit, then wait for
+// a block.
 if (!isValidAddress(recipientAddress)) return;
 final amountInUgnot = parseGnotAmountToUgnot('1.5')!; // 1500000
+final messages = [
+  MsgSend(
+    fromAddress: address,
+    toAddress: recipientAddress,
+    amountInUgnot: amountInUgnot,
+  ),
+];
+// Simulated without signing; throws TransactionSimulationFailedException
+// if the send would fail.
+final fee = await rpcClient.estimateTransactionFee(
+  messages,
+  publicKey: publicKey,
+);
 final account = await rpcClient.fetchAccount(address);
 final signedTransaction = await signTransaction(
-  Transaction(
-    messages: [
-      MsgSend(
-        fromAddress: address,
-        toAddress: recipientAddress,
-        amountInUgnot: amountInUgnot,
-      ),
-    ],
-    fee: const TransactionFee(gasWanted: 2000000, gasFeeInUgnot: 1000000),
-  ),
+  Transaction(messages: messages, fee: fee),
   signer: signer,
   chainId: nodeStatus.chainId,
   accountNumber: account.accountNumber,
@@ -48,13 +57,65 @@ final signedTransaction = await signTransaction(
 final transactionHash = await rpcClient.submitTransaction(
   encodeSignedTransactionToAminoBinary(signedTransaction),
 );
-final confirmedTransaction = await rpcClient.waitForTransaction(
-  transactionHash,
-);
+try {
+  final confirmedTransaction = await rpcClient.waitForTransaction(
+    transactionHash,
+  );
+} on TransactionRejectedException catch (exception) {
+  // A realm's own panic message, such as "vault: balance is too low".
+  print(exception.reason);
+}
 ```
 
 `fetchRealmFunctions` lists a realm's functions with their parameter names
 and types, to label `MsgCall` arguments in a transaction preview.
+
+`simulateTransaction` runs a transaction on the node without signing or
+broadcasting it, with only the signer's public key, and returns the gas it
+used. A transaction that would fail throws
+`TransactionSimulationFailedException` with the same readable `reason`, so
+an app can stop before asking the user to approve.
+`estimateTransactionFee` builds on it: it wants the simulated gas plus 5%
+and pays the current gas price for all of it, plus 10% in case the price
+rises before the next block.
+
+### GRC20 tokens
+
+Tokens are read through the `gno.land/r/nt/grc20reg/v0` registry, which
+names each one by a token path: the package path of the realm that
+registered it, a dot and its symbol.
+
+```dart
+const tokenPath = 'gno.land/r/demo/defi/grc20factory.GBLD';
+final token = await rpcClient.fetchGrc20Token(tokenPath); // decimals: 6
+final balanceInBaseUnits = await rpcClient.fetchGrc20TokenBalance(
+  tokenPath,
+  address,
+);
+print(
+  formatBaseUnitsAsTokenAmount(balanceInBaseUnits, decimals: token.decimals),
+);
+
+// Send: a MsgCall to the token realm's own Transfer, then estimate, sign
+// and submit it like any other message.
+final transfer = await rpcClient.buildGrc20TokenTransfer(
+  tokenPath,
+  fromAddress: address,
+  toAddress: recipientAddress,
+  amountInBaseUnits: parseTokenAmountToBaseUnits(
+    '2.5',
+    decimals: token.decimals,
+  )!,
+);
+```
+
+Users can only move a token through its realm's own `Transfer`, and realms
+declare it in different ways. `buildGrc20TokenTransfer` reads the realm's
+functions and supports `Transfer(to, amount)` and
+`Transfer(symbol, to, amount)`. It throws
+`UnsupportedGrc20TransferException` for any other declaration, for a realm
+without `Transfer`, and for a `Transfer(to, amount)` shared by several
+tokens, where it cannot tell which token would move.
 
 ## Key storage
 

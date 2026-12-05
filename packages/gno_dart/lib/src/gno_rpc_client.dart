@@ -1,13 +1,31 @@
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:gno_dart/src/amino_binary_decoding.dart';
+import 'package:gno_dart/src/amino_binary_encoding.dart';
 import 'package:gno_dart/src/rpc_exceptions.dart';
+import 'package:gno_dart/src/signed_transaction.dart';
+import 'package:gno_dart/src/transaction.dart';
 import 'package:http/http.dart' as http;
 import 'package:pointycastle/digests/sha256.dart';
 
 // The JSON-RPC error data tm2 returns when its mempool cache already holds
 // the transaction: it is waiting for a block or already in one.
 const _transactionInCacheErrorData = 'Tx already exists in cache';
+
+const _ugnotDenomination = 'ugnot';
+
+// Simulates with this when blocks have no gas limit: far above any
+// transaction's gas, yet exact as a JavaScript number.
+const _unlimitedGasWanted = 1000000000000000;
+
+// A secp256k1 signature is r || s, 32 bytes each. Simulation charges gas by
+// its length, so the zeroed stand-in keeps it.
+const _signatureLengthInBytes = 64;
+
+const _gasWantedMarginPercent = 5;
+const _gasPriceMarginPercent = 10;
 
 /// The on-chain state of an address that signing needs.
 ///
@@ -175,6 +193,40 @@ class NodeStatus {
   final DateTime latestBlockTime;
 }
 
+/// The price of gas on chain: [priceInUgnot] buys [gasAmount] gas.
+///
+/// A fee is enough when it pays at least this rate for all of the
+/// transaction's gas wanted.
+///
+/// ```dart
+/// final gasPrice = await rpcClient.fetchGasPrice();
+/// final fee = TransactionFee(
+///   gasWanted: 1000000,
+///   gasFeeInUgnot: gasPrice.calculateFeeInUgnot(1000000),
+/// );
+/// ```
+class GasPrice {
+  /// Creates a price of [priceInUgnot] for every [gasAmount] gas.
+  const GasPrice({required this.priceInUgnot, required this.gasAmount});
+
+  /// What [gasAmount] gas costs, in ugnot.
+  final int priceInUgnot;
+
+  /// The amount of gas [priceInUgnot] buys.
+  final int gasAmount;
+
+  /// The smallest fee, in ugnot, that pays this price for [gas] gas. Zero
+  /// when the chain charges nothing for gas.
+  int calculateFeeInUgnot(int gas) {
+    if (priceInUgnot == 0 || gasAmount == 0) return 0;
+    // Rounded up: the chain refuses a fee even slightly below the price.
+    return ((BigInt.from(gas) * BigInt.from(priceInUgnot) +
+                BigInt.from(gasAmount - 1)) ~/
+            BigInt.from(gasAmount))
+        .toInt();
+  }
+}
+
 /// Reads from and broadcasts to a gno.land node over its JSON-RPC API.
 ///
 /// ```dart
@@ -216,6 +268,35 @@ class GnoRpcClient {
       chainId: _readJsonObject(statusResult, 'node_info')['network']! as String,
       latestBlockHeight: int.parse(syncInfo['latest_block_height']! as String),
       latestBlockTime: DateTime.parse(syncInfo['latest_block_time']! as String),
+    );
+  }
+
+  /// Fetches the chain's current gas price, which moves with how full recent
+  /// blocks were.
+  ///
+  /// ```dart
+  /// final gasPrice = await rpcClient.fetchGasPrice();
+  /// print('${gasPrice.priceInUgnot} ugnot per ${gasPrice.gasAmount} gas');
+  /// ```
+  ///
+  /// Throws [QueryRejectedException] if the node rejects the query,
+  /// [FormatException] if the price is not in ugnot, and
+  /// [RpcRequestException] if the request fails.
+  Future<GasPrice> fetchGasPrice() async {
+    final gasPriceJsonBytes = await _queryApplication('auth/gasprice');
+    final gasPriceJson =
+        jsonDecode(utf8.decode(gasPriceJsonBytes!)) as Map<String, Object?>;
+    final priceText = gasPriceJson['price']! as String;
+    // A chain that has never set a price reports an empty one.
+    final price = priceText.isEmpty
+        ? Coin(denomination: _ugnotDenomination, amount: BigInt.zero)
+        : _parseCoin(priceText);
+    if (price.denomination != _ugnotDenomination) {
+      throw FormatException('Gas price is not in ugnot', priceText);
+    }
+    return GasPrice(
+      priceInUgnot: price.amount.toInt(),
+      gasAmount: int.parse(gasPriceJson['gas']! as String),
     );
   }
 
@@ -337,6 +418,108 @@ class GnoRpcClient {
       for (final functionJson in functionsJson.cast<Map<String, Object?>>())
         _parseRealmFunction(functionJson),
     ];
+  }
+
+  /// Runs [transaction] on the node without broadcasting it and returns the
+  /// gas it used.
+  ///
+  /// It needs no signature, only the signer's [publicKey], so it can run
+  /// before the user approves anything: the node skips the signature check
+  /// when simulating but charges the same gas for it. The gas limit is
+  /// raised to the block's, so this measures gas instead of failing on
+  /// `transaction.fee.gasWanted`.
+  ///
+  /// ```dart
+  /// final gasUsed = await rpcClient.simulateTransaction(
+  ///   transaction,
+  ///   publicKey: publicKey,
+  /// );
+  /// ```
+  ///
+  /// Throws [TransactionSimulationFailedException] if the transaction would
+  /// fail, for example for too few funds or a realm that panics,
+  /// [QueryRejectedException] if the node refuses to simulate it, and
+  /// [RpcRequestException] if a request fails.
+  Future<int> simulateTransaction(
+    Transaction transaction, {
+    required Uint8List publicKey,
+  }) async {
+    final blockGasLimit = await _fetchBlockGasLimit();
+    final simulatedTransaction = Transaction(
+      messages: transaction.messages,
+      fee: TransactionFee(
+        // A limit of -1 means blocks have none.
+        gasWanted: blockGasLimit > 0 ? blockGasLimit : _unlimitedGasWanted,
+        gasFeeInUgnot: transaction.fee.gasFeeInUgnot,
+      ),
+      memo: transaction.memo,
+    );
+    final simulationResponse = await _runApplicationQuery(
+      '.app/simulate',
+      encodeSignedTransactionToAminoBinary(
+        SignedTransaction(
+          transaction: simulatedTransaction,
+          publicKey: publicKey,
+          signature: Uint8List(_signatureLengthInBytes),
+        ),
+      ),
+    );
+    final deliverTransactionResponse = decodeDeliverTransactionResponse(
+      base64.decode(simulationResponse['Value']! as String),
+    );
+    final errorType = deliverTransactionResponse.errorType;
+    if (errorType != null) {
+      throw TransactionSimulationFailedException(
+        errorType: errorType,
+        log: deliverTransactionResponse.log,
+      );
+    }
+    return deliverTransactionResponse.gasUsed;
+  }
+
+  /// Estimates the fee for a transaction of [messages] signed by the owner
+  /// of [publicKey], from a simulation and the current gas price.
+  ///
+  /// Gas wanted is the simulated gas plus 5%, as gnokey suggests, since gas
+  /// can change between the simulation and the block. The fee pays the gas
+  /// price for all of it, plus 10% in case the price rises meanwhile.
+  ///
+  /// ```dart
+  /// final fee = await rpcClient.estimateTransactionFee(
+  ///   [MsgSend(fromAddress: address, toAddress: recipient, amountInUgnot: 1)],
+  ///   publicKey: publicKey,
+  /// );
+  /// final transaction = Transaction(messages: messages, fee: fee);
+  /// ```
+  ///
+  /// Throws [TransactionSimulationFailedException] if the transaction would
+  /// fail, [QueryRejectedException] if the node rejects a query, and
+  /// [RpcRequestException] if a request fails.
+  Future<TransactionFee> estimateTransactionFee(
+    List<TransactionMessage> messages, {
+    required Uint8List publicKey,
+    String memo = '',
+  }) async {
+    final gasUsed = await simulateTransaction(
+      Transaction(
+        messages: messages,
+        // The chain refuses a zero fee, so the simulation pays 1 ugnot.
+        fee: const TransactionFee(gasWanted: 0, gasFeeInUgnot: 1),
+        memo: memo,
+      ),
+      publicKey: publicKey,
+    );
+    final gasPrice = await fetchGasPrice();
+    final gasWanted = _addPercentRoundedUp(gasUsed, _gasWantedMarginPercent);
+    final gasFeeInUgnot = _addPercentRoundedUp(
+      gasPrice.calculateFeeInUgnot(gasWanted),
+      _gasPriceMarginPercent,
+    );
+    return TransactionFee(
+      gasWanted: gasWanted,
+      // The chain refuses a zero fee, even when gas costs nothing.
+      gasFeeInUgnot: max(gasFeeInUgnot, 1),
+    );
   }
 
   /// Broadcasts [transactionBytes], a signed transaction in amino binary,
@@ -501,14 +684,27 @@ class GnoRpcClient {
 
   // Runs an abci_query and returns its Data, or null if it has none.
   Future<Uint8List?> _queryApplication(String path, {String data = ''}) async {
+    final queryResponse = await _runApplicationQuery(
+      path,
+      Uint8List.fromList(utf8.encode(data)),
+    );
+    final dataBase64 =
+        _readJsonObject(queryResponse, 'ResponseBase')['Data'] as String?;
+    return dataBase64 == null ? null : base64.decode(dataBase64);
+  }
+
+  // Runs an abci_query and returns its response, after checking the node
+  // did not reject it.
+  Future<Map<String, Object?>> _runApplicationQuery(
+    String path,
+    Uint8List data,
+  ) async {
     final queryResult = await _callRpcMethod('abci_query', {
       'path': path,
-      'data': base64.encode(utf8.encode(data)),
+      'data': base64.encode(data),
     });
-    final responseBase = _readJsonObject(
-      _readJsonObject(queryResult, 'response'),
-      'ResponseBase',
-    );
+    final queryResponse = _readJsonObject(queryResult, 'response');
+    final responseBase = _readJsonObject(queryResponse, 'ResponseBase');
     final error = responseBase['Error'] as Map<String, Object?>?;
     if (error != null) {
       throw QueryRejectedException(
@@ -516,8 +712,16 @@ class GnoRpcClient {
         log: responseBase['Log']! as String,
       );
     }
-    final dataBase64 = responseBase['Data'] as String?;
-    return dataBase64 == null ? null : base64.decode(dataBase64);
+    return queryResponse;
+  }
+
+  Future<int> _fetchBlockGasLimit() async {
+    final consensusParamsResult = await _callRpcMethod('consensus_params', {});
+    final blockParams = _readJsonObject(
+      _readJsonObject(consensusParamsResult, 'consensus_params'),
+      'Block',
+    );
+    return int.parse(blockParams['MaxGas']! as String);
   }
 
   Future<Map<String, Object?>> _callRpcMethod(
@@ -571,6 +775,9 @@ void _throwIfTransactionPhaseFailed(
     blockHeight: isIncludedInBlock ? blockHeight : null,
   );
 }
+
+int _addPercentRoundedUp(int amount, int percent) =>
+    amount + (amount * percent + 99) ~/ 100;
 
 // A coin is written as its amount followed directly by its denomination,
 // such as 425239300ugnot.

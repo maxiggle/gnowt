@@ -5,9 +5,10 @@ import 'package:wallet/src/hardware_wrapped_signer.dart';
 import 'package:wallet/src/hex_encoding.dart';
 import 'package:wallet/src/onyx_network.dart';
 
-enum SendStage { editing, reviewing, sending, confirmed }
+enum SendStage { editing, estimating, reviewing, sending, confirmed }
 
-/// Sending ugnot: fill in, review the preview, approve with biometrics.
+/// Sending ugnot: fill in, review the preview with its estimated fee,
+/// approve with biometrics.
 class SendViewModel extends ChangeNotifier {
   SendViewModel({
     required this.publicKey,
@@ -21,17 +22,19 @@ class SendViewModel extends ChangeNotifier {
   final GnoRpcClient _rpcClient;
 
   late final String senderAddress = deriveAddressFromPublicKey(publicKey);
-  final TransactionFee fee = msgSendFee;
 
   SendStage stage = SendStage.editing;
   String? errorMessage;
   MsgSend? pendingSend;
+  TransactionFee? fee;
   ConfirmedTransaction? confirmedTransaction;
 
-  void reviewSend({
+  /// Checks the send and estimates its fee, so the preview shows only a
+  /// send the chain would accept.
+  Future<void> reviewSend({
     required String recipientAddress,
     required String gnotAmountText,
-  }) {
+  }) async {
     final trimmedRecipientAddress = recipientAddress.trim();
     final amountInUgnot = parseGnotAmountToUgnot(gnotAmountText);
     if (!isValidAddress(trimmedRecipientAddress)) {
@@ -40,13 +43,22 @@ class SendViewModel extends ChangeNotifier {
     } else if (amountInUgnot == null || amountInUgnot == 0) {
       errorMessage = 'Enter an amount in GNOT, such as 1.5.';
     } else {
-      errorMessage = null;
-      pendingSend = MsgSend(
+      final send = MsgSend(
         fromAddress: senderAddress,
         toAddress: trimmedRecipientAddress,
         amountInUgnot: amountInUgnot,
       );
-      stage = SendStage.reviewing;
+      stage = SendStage.estimating;
+      errorMessage = null;
+      notifyListeners();
+      try {
+        fee = await _estimateCheckedFee(send);
+        pendingSend = send;
+        stage = SendStage.reviewing;
+      } on Exception catch (exception) {
+        errorMessage = _describeSendFailure(exception);
+        stage = SendStage.editing;
+      }
     }
     notifyListeners();
   }
@@ -86,17 +98,26 @@ class SendViewModel extends ChangeNotifier {
     }
   }
 
-  Future<ConfirmedTransaction> _signAndBroadcast(MsgSend send) async {
-    // Everything is fetched and checked before signing, so the biometric
-    // prompt is the last step.
+  // Everything that can fail is checked here, before the preview, so the
+  // biometric prompt is the last step.
+  Future<TransactionFee> _estimateCheckedFee(MsgSend send) async {
     final nodeStatus = await _rpcClient.fetchNodeStatus();
     if (nodeStatus.chainId != onyxChainId) {
       throw _WrongNetworkException(nodeStatus.chainId);
     }
+    await _rpcClient.fetchAccount(senderAddress);
+    final estimatedFee = await _rpcClient.estimateTransactionFee(
+      [send],
+      publicKey: publicKey,
+    );
+    await _ensureFundsCover(send.amountInUgnot + estimatedFee.gasFeeInUgnot);
+    return estimatedFee;
+  }
+
+  Future<ConfirmedTransaction> _signAndBroadcast(MsgSend send) async {
     final account = await _rpcClient.fetchAccount(senderAddress);
-    await _ensureFundsCover(send.amountInUgnot + fee.gasFeeInUgnot);
     final signedTransaction = await signTransaction(
-      Transaction(messages: [send], fee: fee),
+      Transaction(messages: [send], fee: fee!),
       signer: HardwareWrappedSigner(
         publicKey: publicKey,
         seedStore: _seedStore,
@@ -128,6 +149,8 @@ String _describeSendFailure(Exception exception) => switch (exception) {
         'fee, and the wallet holds ${formatUgnotAsGnot(balanceInUgnot)} GNOT.',
   AccountNotFoundException() =>
     'This address has no GNOT on onyx-1 yet. Fund it from the faucet first.',
+  TransactionSimulationFailedException(:final reason) =>
+    'Not sent: onyx-1 would reject it: $reason',
   TransactionConfirmationTimeoutException(:final transactionHash) =>
     'Submitted, but no block has included it yet. Before sending again, '
         'look up transaction ${encodeHexUppercase(transactionHash)}.',

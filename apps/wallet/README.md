@@ -18,20 +18,20 @@ The app talks to onyx-1 at `https://rpc.onyx.testnets.gno.land:443`.
    rejects a misspelled word or a failed BIP-39 checksum, derives the gnokey
    address `m/44'/118'/0'/0/0`, stores the seed with `gnowt_store`, and
    shows the address and GNOT balance. Fund it from the onyx-1 faucet.
-2. Send GNOT: enter a `g1` address and an amount, check the preview, then
-   approve with Face ID or a fingerprint. Before the prompt, the app checks
-   the address checksum, that the node serves onyx-1, and that the balance
-   covers the amount plus the fee. It shows the transaction hash, block and
-   gas used once a block includes the transaction, or the hash alone if
-   none does within 30 seconds.
+2. Send GNOT: enter a `g1` address and an amount, then tap Review. The app
+   checks the address checksum and that the node serves onyx-1, then
+   simulates the send to estimate its fee at the current gas price. The
+   preview appears only if the simulation succeeds and the balance covers
+   the amount plus the fee; otherwise the app shows why the send would
+   fail. Approve with Face ID or a fingerprint. The app shows the
+   transaction hash, block and gas used once a block includes the
+   transaction, or the hash alone if none does within 30 seconds.
 
 Known limits:
 
 - The recovery phrase is a Dart `String` while it is in the import field,
   since a text field can hold nothing else. Only the seed derived from it is
   kept, in bytes that are zeroed after use.
-- Every `MsgSend` uses a fixed fee of 1 GNOT for up to 2,000,000 gas until
-  `gno_dart` can simulate gas.
 - On iOS, storing and unlocking a seed needs a physical iPhone: the
   simulator cannot create a Secure Enclave key bound to biometrics. An
   Android emulator with an enrolled fingerprint can run the flow, though its

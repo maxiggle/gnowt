@@ -33,7 +33,7 @@ class _SendScreenState extends State<SendScreen> {
       builder: (context, _) => ListView(
         padding: const EdgeInsets.all(24),
         children: switch (widget.sendViewModel.stage) {
-          SendStage.editing => _buildSendForm(),
+          SendStage.editing || SendStage.estimating => _buildSendForm(),
           SendStage.reviewing || SendStage.sending => _buildPreview(),
           SendStage.confirmed => _buildConfirmation(),
         },
@@ -63,19 +63,23 @@ class _SendScreenState extends State<SendScreen> {
     _buildErrorMessage(),
     const SizedBox(height: 16),
     FilledButton(
-      onPressed: () => widget.sendViewModel.reviewSend(
-        recipientAddress: _recipientAddressController.text,
-        gnotAmountText: _gnotAmountController.text,
-      ),
-      child: const Text('Review'),
+      onPressed: _isEstimating
+          ? null
+          : () => widget.sendViewModel.reviewSend(
+              recipientAddress: _recipientAddressController.text,
+              gnotAmountText: _gnotAmountController.text,
+            ),
+      child: Text(_isEstimating ? 'Estimating fee…' : 'Review'),
     ),
   ];
+
+  bool get _isEstimating => widget.sendViewModel.stage == SendStage.estimating;
 
   // Everything the signature commits to that the user can judge, shown
   // before the biometric prompt: no blind signing.
   List<Widget> _buildPreview() {
     final send = widget.sendViewModel.pendingSend!;
-    final fee = widget.sendViewModel.fee;
+    final fee = widget.sendViewModel.fee!;
     final isSending = widget.sendViewModel.stage == SendStage.sending;
     return [
       Text(
