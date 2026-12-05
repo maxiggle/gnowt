@@ -79,6 +79,24 @@ an app can stop before asking the user to approve.
 and pays the current gas price for all of it, plus 10% in case the price
 rises before the next block.
 
+### GRC20 tokens
+
+Tokens are read through the `gno.land/r/nt/grc20reg/v0` registry, which
+names each one by a token path: the package path of the realm that
+registered it, a dot and its symbol.
+
+```dart
+const tokenPath = 'gno.land/r/demo/defi/grc20factory.GBLD';
+final token = await rpcClient.fetchGrc20Token(tokenPath); // decimals: 6
+final balanceInBaseUnits = await rpcClient.fetchGrc20TokenBalance(
+  tokenPath,
+  address,
+);
+print(
+  formatBaseUnitsAsTokenAmount(balanceInBaseUnits, decimals: token.decimals),
+);
+```
+
 ## Key storage
 
 The SDK never stores or loads keys. Callers pass signing in through a
