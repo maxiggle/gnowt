@@ -5,6 +5,7 @@ export 'src/address_derivation.dart';
 export 'src/amino_binary_encoding.dart';
 export 'src/gno_rpc_client.dart';
 export 'src/gnot_amount.dart';
+export 'src/grc20_tokens.dart';
 export 'src/key_derivation.dart';
 export 'src/mnemonic_generation.dart';
 export 'src/mnemonic_validation.dart';
