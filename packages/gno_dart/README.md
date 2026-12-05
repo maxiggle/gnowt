@@ -29,21 +29,26 @@ final isTaken = await rpcClient.evaluateRealmExpression(
   'IsNameTaken("alice")',
 ); // Gno text form, such as (true bool)
 
-// Send: check the recipient, sign, submit, then wait for a block.
+// Send: check the recipient, estimate the fee, sign, submit, then wait for
+// a block.
 if (!isValidAddress(recipientAddress)) return;
 final amountInUgnot = parseGnotAmountToUgnot('1.5')!; // 1500000
+final messages = [
+  MsgSend(
+    fromAddress: address,
+    toAddress: recipientAddress,
+    amountInUgnot: amountInUgnot,
+  ),
+];
+// Simulated without signing; throws TransactionSimulationFailedException
+// if the send would fail.
+final fee = await rpcClient.estimateTransactionFee(
+  messages,
+  publicKey: publicKey,
+);
 final account = await rpcClient.fetchAccount(address);
 final signedTransaction = await signTransaction(
-  Transaction(
-    messages: [
-      MsgSend(
-        fromAddress: address,
-        toAddress: recipientAddress,
-        amountInUgnot: amountInUgnot,
-      ),
-    ],
-    fee: const TransactionFee(gasWanted: 2000000, gasFeeInUgnot: 1000000),
-  ),
+  Transaction(messages: messages, fee: fee),
   signer: signer,
   chainId: nodeStatus.chainId,
   accountNumber: account.accountNumber,
@@ -70,6 +75,9 @@ broadcasting it, with only the signer's public key, and returns the gas it
 used. A transaction that would fail throws
 `TransactionSimulationFailedException` with the same readable `reason`, so
 an app can stop before asking the user to approve.
+`estimateTransactionFee` builds on it: it wants the simulated gas plus 5%
+and pays the current gas price for all of it, plus 10% in case the price
+rises before the next block.
 
 ## Key storage
 
