@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:gno_dart/src/amino_binary_decoding.dart';
@@ -22,6 +23,9 @@ const _unlimitedGasWanted = 1000000000000000;
 // A secp256k1 signature is r || s, 32 bytes each. Simulation charges gas by
 // its length, so the zeroed stand-in keeps it.
 const _signatureLengthInBytes = 64;
+
+const _gasWantedMarginPercent = 5;
+const _gasPriceMarginPercent = 10;
 
 /// The on-chain state of an address that signing needs.
 ///
@@ -473,6 +477,51 @@ class GnoRpcClient {
     return deliverTransactionResponse.gasUsed;
   }
 
+  /// Estimates the fee for a transaction of [messages] signed by the owner
+  /// of [publicKey], from a simulation and the current gas price.
+  ///
+  /// Gas wanted is the simulated gas plus 5%, as gnokey suggests, since gas
+  /// can change between the simulation and the block. The fee pays the gas
+  /// price for all of it, plus 10% in case the price rises meanwhile.
+  ///
+  /// ```dart
+  /// final fee = await rpcClient.estimateTransactionFee(
+  ///   [MsgSend(fromAddress: address, toAddress: recipient, amountInUgnot: 1)],
+  ///   publicKey: publicKey,
+  /// );
+  /// final transaction = Transaction(messages: messages, fee: fee);
+  /// ```
+  ///
+  /// Throws [TransactionSimulationFailedException] if the transaction would
+  /// fail, [QueryRejectedException] if the node rejects a query, and
+  /// [RpcRequestException] if a request fails.
+  Future<TransactionFee> estimateTransactionFee(
+    List<TransactionMessage> messages, {
+    required Uint8List publicKey,
+    String memo = '',
+  }) async {
+    final gasUsed = await simulateTransaction(
+      Transaction(
+        messages: messages,
+        // The chain refuses a zero fee, so the simulation pays 1 ugnot.
+        fee: const TransactionFee(gasWanted: 0, gasFeeInUgnot: 1),
+        memo: memo,
+      ),
+      publicKey: publicKey,
+    );
+    final gasPrice = await fetchGasPrice();
+    final gasWanted = _addPercentRoundedUp(gasUsed, _gasWantedMarginPercent);
+    final gasFeeInUgnot = _addPercentRoundedUp(
+      gasPrice.calculateFeeInUgnot(gasWanted),
+      _gasPriceMarginPercent,
+    );
+    return TransactionFee(
+      gasWanted: gasWanted,
+      // The chain refuses a zero fee, even when gas costs nothing.
+      gasFeeInUgnot: max(gasFeeInUgnot, 1),
+    );
+  }
+
   /// Broadcasts [transactionBytes], a signed transaction in amino binary,
   /// and waits until it is included in a block.
   ///
@@ -726,6 +775,9 @@ void _throwIfTransactionPhaseFailed(
     blockHeight: isIncludedInBlock ? blockHeight : null,
   );
 }
+
+int _addPercentRoundedUp(int amount, int percent) =>
+    amount + (amount * percent + 99) ~/ 100;
 
 // A coin is written as its amount followed directly by its denomination,
 // such as 425239300ugnot.
