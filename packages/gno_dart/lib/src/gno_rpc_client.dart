@@ -1,7 +1,11 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:gno_dart/src/amino_binary_decoding.dart';
+import 'package:gno_dart/src/amino_binary_encoding.dart';
 import 'package:gno_dart/src/rpc_exceptions.dart';
+import 'package:gno_dart/src/signed_transaction.dart';
+import 'package:gno_dart/src/transaction.dart';
 import 'package:http/http.dart' as http;
 import 'package:pointycastle/digests/sha256.dart';
 
@@ -10,6 +14,14 @@ import 'package:pointycastle/digests/sha256.dart';
 const _transactionInCacheErrorData = 'Tx already exists in cache';
 
 const _ugnotDenomination = 'ugnot';
+
+// Simulates with this when blocks have no gas limit: far above any
+// transaction's gas, yet exact as a JavaScript number.
+const _unlimitedGasWanted = 1000000000000000;
+
+// A secp256k1 signature is r || s, 32 bytes each. Simulation charges gas by
+// its length, so the zeroed stand-in keeps it.
+const _signatureLengthInBytes = 64;
 
 /// The on-chain state of an address that signing needs.
 ///
@@ -404,6 +416,63 @@ class GnoRpcClient {
     ];
   }
 
+  /// Runs [transaction] on the node without broadcasting it and returns the
+  /// gas it used.
+  ///
+  /// It needs no signature, only the signer's [publicKey], so it can run
+  /// before the user approves anything: the node skips the signature check
+  /// when simulating but charges the same gas for it. The gas limit is
+  /// raised to the block's, so this measures gas instead of failing on
+  /// `transaction.fee.gasWanted`.
+  ///
+  /// ```dart
+  /// final gasUsed = await rpcClient.simulateTransaction(
+  ///   transaction,
+  ///   publicKey: publicKey,
+  /// );
+  /// ```
+  ///
+  /// Throws [TransactionSimulationFailedException] if the transaction would
+  /// fail, for example for too few funds or a realm that panics,
+  /// [QueryRejectedException] if the node refuses to simulate it, and
+  /// [RpcRequestException] if a request fails.
+  Future<int> simulateTransaction(
+    Transaction transaction, {
+    required Uint8List publicKey,
+  }) async {
+    final blockGasLimit = await _fetchBlockGasLimit();
+    final simulatedTransaction = Transaction(
+      messages: transaction.messages,
+      fee: TransactionFee(
+        // A limit of -1 means blocks have none.
+        gasWanted: blockGasLimit > 0 ? blockGasLimit : _unlimitedGasWanted,
+        gasFeeInUgnot: transaction.fee.gasFeeInUgnot,
+      ),
+      memo: transaction.memo,
+    );
+    final simulationResponse = await _runApplicationQuery(
+      '.app/simulate',
+      encodeSignedTransactionToAminoBinary(
+        SignedTransaction(
+          transaction: simulatedTransaction,
+          publicKey: publicKey,
+          signature: Uint8List(_signatureLengthInBytes),
+        ),
+      ),
+    );
+    final deliverTransactionResponse = decodeDeliverTransactionResponse(
+      base64.decode(simulationResponse['Value']! as String),
+    );
+    final errorType = deliverTransactionResponse.errorType;
+    if (errorType != null) {
+      throw TransactionSimulationFailedException(
+        errorType: errorType,
+        log: deliverTransactionResponse.log,
+      );
+    }
+    return deliverTransactionResponse.gasUsed;
+  }
+
   /// Broadcasts [transactionBytes], a signed transaction in amino binary,
   /// and waits until it is included in a block.
   ///
@@ -566,14 +635,27 @@ class GnoRpcClient {
 
   // Runs an abci_query and returns its Data, or null if it has none.
   Future<Uint8List?> _queryApplication(String path, {String data = ''}) async {
+    final queryResponse = await _runApplicationQuery(
+      path,
+      Uint8List.fromList(utf8.encode(data)),
+    );
+    final dataBase64 =
+        _readJsonObject(queryResponse, 'ResponseBase')['Data'] as String?;
+    return dataBase64 == null ? null : base64.decode(dataBase64);
+  }
+
+  // Runs an abci_query and returns its response, after checking the node
+  // did not reject it.
+  Future<Map<String, Object?>> _runApplicationQuery(
+    String path,
+    Uint8List data,
+  ) async {
     final queryResult = await _callRpcMethod('abci_query', {
       'path': path,
-      'data': base64.encode(utf8.encode(data)),
+      'data': base64.encode(data),
     });
-    final responseBase = _readJsonObject(
-      _readJsonObject(queryResult, 'response'),
-      'ResponseBase',
-    );
+    final queryResponse = _readJsonObject(queryResult, 'response');
+    final responseBase = _readJsonObject(queryResponse, 'ResponseBase');
     final error = responseBase['Error'] as Map<String, Object?>?;
     if (error != null) {
       throw QueryRejectedException(
@@ -581,8 +663,16 @@ class GnoRpcClient {
         log: responseBase['Log']! as String,
       );
     }
-    final dataBase64 = responseBase['Data'] as String?;
-    return dataBase64 == null ? null : base64.decode(dataBase64);
+    return queryResponse;
+  }
+
+  Future<int> _fetchBlockGasLimit() async {
+    final consensusParamsResult = await _callRpcMethod('consensus_params', {});
+    final blockParams = _readJsonObject(
+      _readJsonObject(consensusParamsResult, 'consensus_params'),
+      'Block',
+    );
+    return int.parse(blockParams['MaxGas']! as String);
   }
 
   Future<Map<String, Object?>> _callRpcMethod(
