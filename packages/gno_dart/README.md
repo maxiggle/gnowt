@@ -51,9 +51,14 @@ final signedTransaction = await signTransaction(
 final transactionHash = await rpcClient.submitTransaction(
   encodeSignedTransactionToAminoBinary(signedTransaction),
 );
-final confirmedTransaction = await rpcClient.waitForTransaction(
-  transactionHash,
-);
+try {
+  final confirmedTransaction = await rpcClient.waitForTransaction(
+    transactionHash,
+  );
+} on TransactionRejectedException catch (exception) {
+  // A realm's own panic message, such as "vault: balance is too low".
+  print(exception.reason);
+}
 ```
 
 `fetchRealmFunctions` lists a realm's functions with their parameter names
