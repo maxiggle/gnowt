@@ -98,6 +98,10 @@ module's tests.
 - Types: `feat` (minor), `fix`/`perf` (patch), `refactor`, `test`, `docs`, `build`,
   `ci`, `chore`, `style`, `revert`. Breaking: `!` after scope + `BREAKING CHANGE:` footer.
 - Description: imperative, lowercase, no trailing period, ≤ 72 chars.
+- The body says what changed and why, nothing else. No testing or
+  verification notes (what was run, where test data was captured, what
+  passed), no review requests and no deployment status: those go in the
+  pull request description.
 - One logical change per commit — if the message needs "and", split it.
 - One module per commit unless genuinely cross-cutting (then scope `repo`).
 - Formatting, renames and moves get their own commits, never mixed with logic.
