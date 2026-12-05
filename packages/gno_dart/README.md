@@ -13,6 +13,9 @@ final rpcClient = GnoRpcClient(
   Uri.parse('https://rpc.onyx.testnets.gno.land:443'),
 );
 
+// Create: a new 24-word recovery phrase, as UTF-8 bytes to zero after use.
+final newMnemonicUtf8Bytes = generateMnemonic();
+
 // Import: reject a mistyped recovery phrase before deriving its wallet.
 validateMnemonic(mnemonicUtf8Bytes); // throws InvalidMnemonicException
 

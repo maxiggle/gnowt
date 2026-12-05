@@ -6,6 +6,7 @@ export 'src/amino_binary_encoding.dart';
 export 'src/gno_rpc_client.dart';
 export 'src/gnot_amount.dart';
 export 'src/key_derivation.dart';
+export 'src/mnemonic_generation.dart';
 export 'src/mnemonic_validation.dart';
 export 'src/rpc_exceptions.dart';
 export 'src/sign_bytes.dart';
