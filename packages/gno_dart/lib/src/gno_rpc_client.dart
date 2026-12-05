@@ -9,6 +9,8 @@ import 'package:pointycastle/digests/sha256.dart';
 // the transaction: it is waiting for a block or already in one.
 const _transactionInCacheErrorData = 'Tx already exists in cache';
 
+const _ugnotDenomination = 'ugnot';
+
 /// The on-chain state of an address that signing needs.
 ///
 /// ```dart
@@ -175,6 +177,40 @@ class NodeStatus {
   final DateTime latestBlockTime;
 }
 
+/// The price of gas on chain: [priceInUgnot] buys [gasAmount] gas.
+///
+/// A fee is enough when it pays at least this rate for all of the
+/// transaction's gas wanted.
+///
+/// ```dart
+/// final gasPrice = await rpcClient.fetchGasPrice();
+/// final fee = TransactionFee(
+///   gasWanted: 1000000,
+///   gasFeeInUgnot: gasPrice.calculateFeeInUgnot(1000000),
+/// );
+/// ```
+class GasPrice {
+  /// Creates a price of [priceInUgnot] for every [gasAmount] gas.
+  const GasPrice({required this.priceInUgnot, required this.gasAmount});
+
+  /// What [gasAmount] gas costs, in ugnot.
+  final int priceInUgnot;
+
+  /// The amount of gas [priceInUgnot] buys.
+  final int gasAmount;
+
+  /// The smallest fee, in ugnot, that pays this price for [gas] gas. Zero
+  /// when the chain charges nothing for gas.
+  int calculateFeeInUgnot(int gas) {
+    if (priceInUgnot == 0 || gasAmount == 0) return 0;
+    // Rounded up: the chain refuses a fee even slightly below the price.
+    return ((BigInt.from(gas) * BigInt.from(priceInUgnot) +
+                BigInt.from(gasAmount - 1)) ~/
+            BigInt.from(gasAmount))
+        .toInt();
+  }
+}
+
 /// Reads from and broadcasts to a gno.land node over its JSON-RPC API.
 ///
 /// ```dart
@@ -216,6 +252,35 @@ class GnoRpcClient {
       chainId: _readJsonObject(statusResult, 'node_info')['network']! as String,
       latestBlockHeight: int.parse(syncInfo['latest_block_height']! as String),
       latestBlockTime: DateTime.parse(syncInfo['latest_block_time']! as String),
+    );
+  }
+
+  /// Fetches the chain's current gas price, which moves with how full recent
+  /// blocks were.
+  ///
+  /// ```dart
+  /// final gasPrice = await rpcClient.fetchGasPrice();
+  /// print('${gasPrice.priceInUgnot} ugnot per ${gasPrice.gasAmount} gas');
+  /// ```
+  ///
+  /// Throws [QueryRejectedException] if the node rejects the query,
+  /// [FormatException] if the price is not in ugnot, and
+  /// [RpcRequestException] if the request fails.
+  Future<GasPrice> fetchGasPrice() async {
+    final gasPriceJsonBytes = await _queryApplication('auth/gasprice');
+    final gasPriceJson =
+        jsonDecode(utf8.decode(gasPriceJsonBytes!)) as Map<String, Object?>;
+    final priceText = gasPriceJson['price']! as String;
+    // A chain that has never set a price reports an empty one.
+    final price = priceText.isEmpty
+        ? Coin(denomination: _ugnotDenomination, amount: BigInt.zero)
+        : _parseCoin(priceText);
+    if (price.denomination != _ugnotDenomination) {
+      throw FormatException('Gas price is not in ugnot', priceText);
+    }
+    return GasPrice(
+      priceInUgnot: price.amount.toInt(),
+      gasAmount: int.parse(gasPriceJson['gas']! as String),
     );
   }
 

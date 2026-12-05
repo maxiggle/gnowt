@@ -19,9 +19,10 @@ final newMnemonicUtf8Bytes = generateMnemonic();
 // Import: reject a mistyped recovery phrase before deriving its wallet.
 validateMnemonic(mnemonicUtf8Bytes); // throws InvalidMnemonicException
 
-// Read: balances, the chain the node serves, and realms.
+// Read: balances, the chain the node serves, the gas price and realms.
 final balances = await rpcClient.fetchBalances(address);
 final nodeStatus = await rpcClient.fetchNodeStatus(); // chainId: onyx-1
+final gasPrice = await rpcClient.fetchGasPrice(); // 1 ugnot per 1000 gas
 final markdown = await rpcClient.renderRealm('gno.land/r/sys/users');
 final isTaken = await rpcClient.evaluateRealmExpression(
   'gno.land/r/sys/users',
