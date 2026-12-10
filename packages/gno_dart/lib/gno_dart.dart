@@ -16,3 +16,4 @@ export 'src/token_amount.dart';
 export 'src/transaction.dart';
 export 'src/transaction_signature.dart';
 export 'src/transaction_signer.dart';
+export 'src/vault_realm.dart';
