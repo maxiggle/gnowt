@@ -26,6 +26,20 @@ The app talks to onyx-1 at `https://rpc.onyx.testnets.gno.land:443`.
    fail. Approve with Face ID or a fingerprint. The app shows the
    transaction hash, block and gas used once a block includes the
    transaction, or the hash alone if none does within 30 seconds.
+3. Send from a vault: if the wallet's address owns a vault in the
+   [vault realm](../../contracts/vault/README.md) on onyx-1
+   (`gno.land/r/g16pt0x30c0h04r42hnu37uwrprr7qmu67edsezg/vault/v1`), Send
+   calls the vault's `Withdraw` in place of a `MsgSend`, so the realm
+   enforces the daily limit on chain. When you tap Review, the app reads the
+   vault's `BalanceInUgnot` and `RemainingDailyLimitInUgnot` and refuses, before
+   any simulation or signature, an amount above either one. The error
+   names the most you can send. The wallet pays only the fee and the vault
+   pays the amount. The preview shows the realm call, and how much of the
+   daily limit is left after the send. If the vault refuses a send after
+   the preview, for example after a send from another phone, the app shows
+   a plain-language reason in place of the realm's error text. The app has
+   no vault screen: open a vault and approve larger withdrawals with
+   gnokey, as the vault README shows.
 
 Known limits:
 
