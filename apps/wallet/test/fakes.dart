@@ -73,8 +73,15 @@ class FakeGnoRpcClient implements GnoRpcClient {
   TransactionSimulationFailedException? simulationFailure;
   final simulatedMessages = <TransactionMessage>[];
 
+  /// The storage deposit each message needs, by index, as onyx-1 measures
+  /// it; messages past the end need none.
+  List<int> requiredStorageDepositsInUgnot = [];
+
   /// The wallet's vault; null when it has none.
-  ({int balanceInUgnot, int remainingDailyLimitInUgnot})? vault;
+  ({int balanceInUgnot, int remainingDailyLimitInUgnot})? vault = (
+    balanceInUgnot: 0,
+    remainingDailyLimitInUgnot: 10000000,
+  );
 
   @override
   Uri get rpcUrl => Uri.parse('http://fake-rpc');
@@ -131,6 +138,23 @@ class FakeGnoRpcClient implements GnoRpcClient {
     String memo = '',
   }) async {
     simulatedMessages.addAll(messages);
+    for (final (index, message) in messages.indexed) {
+      if (message is! MsgCall ||
+          index >= requiredStorageDepositsInUgnot.length) {
+        continue;
+      }
+      final requiredInUgnot = requiredStorageDepositsInUgnot[index];
+      if (requiredInUgnot > message.maxDepositInUgnot) {
+        throw TransactionSimulationFailedException(
+          errorType: '/abci.StringError',
+          log:
+              'msg:$index,success:false,log:&fmt.wrapError{msg:"storage '
+              'deposit processing encountered one or more errors: not enough '
+              'deposit to cover the storage usage: requires '
+              '${requiredInUgnot}ugnot for ${requiredInUgnot ~/ 100} bytes"}',
+        );
+      }
+    }
     return switch (simulationFailure) {
       final failure? => throw failure,
       null => estimatedFee,
