@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:gno_dart/gno_dart.dart';
 import 'package:gnowt_store/gnowt_store.dart';
+import 'package:wallet/src/copyable_address.dart';
 import 'package:wallet/src/send_screen.dart';
 import 'package:wallet/src/send_view_model.dart';
 import 'package:wallet/src/wallet_balance_view_model.dart';
@@ -57,7 +57,7 @@ class _WalletHomeScreenState extends State<WalletHomeScreen> {
             builder: (context, _) => _buildBalance(context),
           ),
           const SizedBox(height: 16),
-          _buildAddress(context),
+          CopyableAddress(address: widget.walletSetup.address!),
           const SizedBox(height: 24),
           FilledButton(
             onPressed: () => _openSendScreen(context),
@@ -87,31 +87,6 @@ class _WalletHomeScreenState extends State<WalletHomeScreen> {
           ? '…'
           : '${formatUgnotAsGnot(balanceInUgnot)} GNOT',
       style: Theme.of(context).textTheme.headlineMedium,
-    );
-  }
-
-  Widget _buildAddress(BuildContext context) {
-    final address = widget.walletSetup.address!;
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      title: Text(
-        'Your address',
-        style: Theme.of(context).textTheme.labelLarge,
-      ),
-      subtitle: SelectableText(address),
-      trailing: IconButton(
-        icon: const Icon(Icons.copy),
-        tooltip: 'Copy address',
-        onPressed: () => _copyAddress(context, address),
-      ),
-    );
-  }
-
-  Future<void> _copyAddress(BuildContext context, String address) async {
-    final messenger = ScaffoldMessenger.of(context);
-    await Clipboard.setData(ClipboardData(text: address));
-    messenger.showSnackBar(
-      const SnackBar(content: Text('Address copied')),
     );
   }
 
