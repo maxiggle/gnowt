@@ -97,6 +97,14 @@ followed by `Withdraw(recipient, amount)`. A `Withdraw` over the limit
 fails the transaction, and the chain reverts the `Deposit` with it. The
 gnowt wallet sends this way.
 
+## Costs on onyx-1
+
+Besides gas, gno.land locks a storage deposit from the caller for the
+state a call adds. Measured on onyx-1 in December 2026: `OpenVault` locked
+344,500 to 345,000 ugnot, and a `Deposit` and `Withdraw` send locked about
+100,000 to 137,000 ugnot, since the vault records each spend for 24 hours.
+Gas for either was under 10,000 ugnot.
+
 ## Deployments
 
 | Version | Chain | Package path | Transaction hash |
