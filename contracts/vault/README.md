@@ -89,6 +89,14 @@ module path in `gnomod.toml` with that path.
 `GNO_REMOTE`, `GNO_CHAIN_ID` and `GNOKEY_HOME` point the script at another
 chain or keybase, such as a local gnodev to rehearse on.
 
+## Sending from a wallet through the vault
+
+A wallet can hold its funds itself and still be held to the daily limit:
+each send is one transaction of `Deposit` (with `-send` of the amount)
+followed by `Withdraw(recipient, amount)`. A `Withdraw` over the limit
+fails the transaction, and the chain reverts the `Deposit` with it. The
+gnowt wallet sends this way.
+
 ## Deployments
 
 | Version | Chain | Package path | Transaction hash |
