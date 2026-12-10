@@ -117,6 +117,31 @@ functions and supports `Transfer(to, amount)` and
 without `Transfer`, and for a `Transfer(to, amount)` shared by several
 tokens, where it cannot tell which token would move.
 
+### Storage deposits and funds
+
+gno.land locks ugnot from the caller of a `MsgCall` for the realm state the
+call adds: its storage deposit. `estimateFundedTransaction` measures it
+before anything is signed: it simulates each call with `max_deposit` at 1
+ugnot, raises the cap to what the node says the call needs, and repeats
+until the simulation succeeds. It returns the messages capped at their
+deposits, the fee and the total deposit, after checking that the signer
+holds what the messages send plus the deposits and the fee.
+
+```dart
+final funded = await messages.estimateFundedTransaction(
+  rpcClient,
+  publicKey: publicKey,
+);
+print(funded.storageDepositInUgnot); // show it in the preview
+final transaction = Transaction(messages: funded.messages, fee: funded.fee);
+```
+
+It throws `InsufficientFundsException` with the balance, the amount needed
+and the shortfall when the signer holds too little.
+`isNeededAmountComplete` is false when the balance ran out before the
+node could measure the fee or every deposit, so the amount needed is a
+lower bound. `MsgCall.maxDepositInUgnot` sets the cap by hand.
+
 ### Vault realm
 
 Reads and calls a vault realm such as
