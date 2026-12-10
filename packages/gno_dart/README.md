@@ -139,6 +139,39 @@ functions and supports `Transfer(to, amount)` and
 without `Transfer`, and for a `Transfer(to, amount)` shared by several
 tokens, where it cannot tell which token would move.
 
+### Vault realm
+
+Reads and calls a vault realm such as
+`gno.land/r/g16pt0x30c0h04r42hnu37uwrprr7qmu67edsezg/vault/v1` (see
+`contracts/vault`), where an owner sends up to a daily limit in any 24
+hours.
+
+```dart
+final vault = await rpcClient.fetchVault(vaultPackagePath, address);
+if (vault == null) {
+  final openVault = [
+    buildOpenVaultCall(
+      packagePath: vaultPackagePath,
+      ownerAddress: address,
+      guardianAddress: guardianAddress,
+      dailyLimitInUgnot: 10000000,
+    ),
+  ];
+} else if (amountInUgnot <= vault.remainingDailyLimitInUgnot) {
+  // Deposit from the wallet, then Withdraw to the recipient, in one
+  // transaction: a Withdraw over the limit fails the whole transaction.
+  final send = buildVaultSendCalls(
+    packagePath: vaultPackagePath,
+    ownerAddress: address,
+    recipientAddress: recipientAddress,
+    amountInUgnot: amountInUgnot,
+  );
+}
+```
+
+`readVaultRefusal` turns a realm panic's `reason` into a `VaultRefusal`,
+such as `dailyLimitExceeded`, so an app can show its own message.
+
 ## Key storage
 
 The SDK never stores or loads keys. Callers pass signing in through a
