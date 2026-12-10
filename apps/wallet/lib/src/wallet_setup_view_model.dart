@@ -3,28 +3,50 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:gno_dart/gno_dart.dart';
 import 'package:gnowt_store/gnowt_store.dart';
+import 'package:wallet/src/hardware_wrapped_signer.dart';
+import 'package:wallet/src/insufficient_funds_message.dart';
+import 'package:wallet/src/onyx_network.dart';
 import 'package:wallet/src/public_key_storage.dart';
 
 /// Whether this phone holds a wallet, and importing or removing one.
+///
+/// Importing also opens the wallet's vault, so every send is held to its
+/// daily limit. The wallet is kept only once its vault is open.
 class WalletSetupViewModel extends ChangeNotifier {
   WalletSetupViewModel({
     required GnowtStore seedStore,
     required PublicKeyStorage publicKeyStorage,
+    required GnoRpcClient rpcClient,
   }) : _seedStore = seedStore,
-       _publicKeyStorage = publicKeyStorage;
+       _publicKeyStorage = publicKeyStorage,
+       _rpcClient = rpcClient;
 
   final GnowtStore _seedStore;
   final PublicKeyStorage _publicKeyStorage;
+  final GnoRpcClient _rpcClient;
 
   bool isLoading = true;
-  bool isImporting = false;
   String? importErrorMessage;
+
+  /// What the import is doing; null while it waits for the user.
+  String? setupProgress;
+
+  /// Why the vault could not be opened, while it waits for a retry.
+  String? vaultSetupErrorMessage;
+
+  /// The imported wallet's key while its vault is not open yet.
+  Uint8List? _publicKeyAwaitingVault;
 
   /// Null while no usable wallet is on this phone.
   Uint8List? publicKey;
 
   String? get address =>
       publicKey == null ? null : deriveAddressFromPublicKey(publicKey!);
+
+  /// The address whose vault is not open yet, to fund it before a retry.
+  String? get addressAwaitingVault => _publicKeyAwaitingVault == null
+      ? null
+      : deriveAddressFromPublicKey(_publicKeyAwaitingVault!);
 
   Future<void> loadWallet() async {
     final storedPublicKey = await _publicKeyStorage.loadPublicKey();
@@ -34,9 +56,10 @@ class WalletSetupViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Derives the wallet from [recoveryPhrase] and stores its seed behind
-  /// biometrics. The phrase is a `String` only because a text field can
-  /// hold nothing else; its bytes and the seed are zeroed here.
+  /// Derives the wallet from [recoveryPhrase], stores its seed behind
+  /// biometrics and opens its vault. The phrase is a `String` only because
+  /// a text field can hold nothing else; its bytes and the seed are zeroed
+  /// here.
   Future<void> importWallet(String recoveryPhrase) async {
     final words = recoveryPhrase.trim().toLowerCase().split(RegExp(r'\s+'));
     final mnemonicBytes = Uint8List.fromList(utf8.encode(words.join(' ')));
@@ -48,9 +71,8 @@ class WalletSetupViewModel extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    isImporting = true;
     importErrorMessage = null;
-    notifyListeners();
+    _showProgress('Protecting your wallet with biometrics');
 
     final seed = deriveSeedFromMnemonic(mnemonicBytes);
     mnemonicBytes.fillRange(0, mnemonicBytes.length, 0);
@@ -60,8 +82,7 @@ class WalletSetupViewModel extends ChangeNotifier {
       // here is left over from an interrupted import.
       await _seedStore.wipeSeed();
       await _seedStore.storeSeed(seed, promptReason: 'Protect your wallet');
-      await _publicKeyStorage.savePublicKey(importedPublicKey);
-      publicKey = importedPublicKey;
+      _publicKeyAwaitingVault = importedPublicKey;
     } on BiometricCancelledException {
       importErrorMessage = 'Approve with biometrics to protect your wallet.';
     } on BiometricUnavailableException {
@@ -69,15 +90,99 @@ class WalletSetupViewModel extends ChangeNotifier {
           'Set up a screen lock and Face ID or a fingerprint first.';
     } finally {
       seed.fillRange(0, seed.length, 0);
-      isImporting = false;
+    }
+    if (_publicKeyAwaitingVault == null) {
+      setupProgress = null;
+      notifyListeners();
+      return;
+    }
+    await openVault();
+  }
+
+  /// Opens the vault of the imported wallet, or finds it already open, and
+  /// then keeps the wallet. On failure it says why, for a retry.
+  Future<void> openVault() async {
+    final ownerPublicKey = _publicKeyAwaitingVault!;
+    final ownerAddress = deriveAddressFromPublicKey(ownerPublicKey);
+    vaultSetupErrorMessage = null;
+    try {
+      _showProgress('Checking your vault on onyx-1');
+      await ensureNodeServesOnyx(_rpcClient);
+      // A retry finds the vault an earlier, unconfirmed attempt opened.
+      final vault = await _rpcClient.fetchVault(vaultPackagePath, ownerAddress);
+      if (vault == null) {
+        await _openNewVault(ownerPublicKey, ownerAddress);
+      }
+      await _keepWallet(ownerPublicKey);
+    } on Exception catch (exception) {
+      vaultSetupErrorMessage = _describeVaultSetupFailure(exception);
+    } finally {
+      setupProgress = null;
       notifyListeners();
     }
+  }
+
+  /// Drops the imported wallet whose vault is not open, to enter another
+  /// recovery phrase.
+  Future<void> discardWalletAwaitingVault() async {
+    await _seedStore.wipeSeed();
+    _publicKeyAwaitingVault = null;
+    vaultSetupErrorMessage = null;
+    notifyListeners();
   }
 
   Future<void> removeWallet() async {
     await _seedStore.wipeSeed();
     await _publicKeyStorage.deletePublicKey();
     publicKey = null;
+    notifyListeners();
+  }
+
+  // Fee and funds are checked before the biometric prompt, so no gas is
+  // spent on an opening the chain would refuse.
+  Future<void> _openNewVault(
+    Uint8List ownerPublicKey,
+    String ownerAddress,
+  ) async {
+    if (ownerAddress == vaultGuardianAddress) {
+      throw const _GuardianWalletException();
+    }
+    await _rpcClient.fetchAccount(ownerAddress);
+    _showProgress('Checking your GNOT covers the fee and storage deposit');
+    final messages = [
+      buildOpenVaultCall(
+        packagePath: vaultPackagePath,
+        ownerAddress: ownerAddress,
+        guardianAddress: vaultGuardianAddress,
+        dailyLimitInUgnot: vaultDailyLimitInUgnot,
+      ),
+    ];
+    final funded = await messages.estimateFundedTransaction(
+      _rpcClient,
+      publicKey: ownerPublicKey,
+    );
+    _showProgress('Opening your vault: approve with biometrics');
+    final transactionHash = await signAndSubmitTransaction(
+      Transaction(messages: funded.messages, fee: funded.fee),
+      rpcClient: _rpcClient,
+      seedStore: _seedStore,
+      publicKey: ownerPublicKey,
+      promptReason:
+          'Open your vault, limited to '
+          '${formatUgnotAsGnot(vaultDailyLimitInUgnot)} GNOT a day',
+    );
+    _showProgress('Waiting for onyx-1 to confirm your vault');
+    await _rpcClient.waitForTransaction(transactionHash);
+  }
+
+  Future<void> _keepWallet(Uint8List ownerPublicKey) async {
+    await _publicKeyStorage.savePublicKey(ownerPublicKey);
+    publicKey = ownerPublicKey;
+    _publicKeyAwaitingVault = null;
+  }
+
+  void _showProgress(String progress) {
+    setupProgress = progress;
     notifyListeners();
   }
 
@@ -89,6 +194,38 @@ class WalletSetupViewModel extends ChangeNotifier {
       privateKey.fillRange(0, privateKey.length, 0);
     }
   }
+}
+
+String _describeVaultSetupFailure(Exception exception) => switch (exception) {
+  InsufficientFundsException() =>
+    '${describeShortfall(exception, purpose: 'Opening your vault')} Send GNOT '
+        'to the address below, then retry.',
+  AccountNotFoundException() =>
+    'This address has no GNOT on onyx-1 yet, and opening your vault needs a '
+        'little for the network fee. Fund the address below from the onyx-1 '
+        'faucet, then retry.',
+  _GuardianWalletException() =>
+    "This wallet is gnowt's vault guardian, so it cannot have a vault of its "
+        'own. Use a different recovery phrase.',
+  BiometricCancelledException() =>
+    'Opening your vault needs your biometric approval. Retry to approve it.',
+  BiometricUnavailableException() =>
+    'Set up a screen lock and Face ID or a fingerprint, then retry.',
+  WrongNetworkException(:final chainId) =>
+    'The node serves $chainId, not $onyxChainId, so your vault cannot be '
+        'opened there.',
+  TransactionConfirmationTimeoutException() =>
+    'Your vault was submitted, but onyx-1 has not confirmed it yet. Retry in '
+        'a minute to check again.',
+  RpcRequestException() =>
+    'Could not reach onyx-1 to open your vault. Check your connection, then '
+        'retry.',
+  _ => 'onyx-1 did not open your vault. Retry in a minute.',
+};
+
+/// The guardian cannot guard a vault of its own, so the realm refuses it.
+class _GuardianWalletException implements Exception {
+  const _GuardianWalletException();
 }
 
 String _describeInvalidRecoveryPhrase(InvalidMnemonicException exception) =>
