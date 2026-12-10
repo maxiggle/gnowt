@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gno_dart/gno_dart.dart';
 import 'package:gnowt_store/gnowt_store.dart';
+import 'package:wallet/src/onyx_network.dart';
 import 'package:wallet/src/send_view_model.dart';
 import 'package:wallet/src/wallet_setup_view_model.dart';
 
@@ -37,9 +38,11 @@ void main() {
     );
 
     expect(sendViewModel.stage, SendStage.reviewing);
-    expect(sendViewModel.pendingSend!.fromAddress, testAddress);
-    expect(sendViewModel.pendingSend!.toAddress, _recipientAddress);
-    expect(sendViewModel.pendingSend!.amountInUgnot, 1500000);
+    final message = sendViewModel.pendingSend!.message as MsgSend;
+    expect(message.fromAddress, testAddress);
+    expect(message.toAddress, _recipientAddress);
+    expect(message.amountInUgnot, 1500000);
+    expect(sendViewModel.pendingSend!.isFromVault, isFalse);
     expect(sendViewModel.fee!.gasFeeInUgnot, 1078);
   });
 
@@ -171,7 +174,8 @@ void main() {
     );
 
     expect(sendViewModel.stage, SendStage.editing);
-    expect(sendViewModel.errorMessage, contains('insufficient account funds'));
+    expect(sendViewModel.errorMessage, contains('onyx-1 would refuse'));
+    expect(sendViewModel.errorMessage, isNot(contains('ugnot')));
   });
 
   test(
@@ -190,4 +194,135 @@ void main() {
       expect(sendViewModel.errorMessage, contains('AB01'));
     },
   );
+
+  group('with a vault', () {
+    setUp(() {
+      rpcClient.vault = (
+        balanceInUgnot: 10000000,
+        remainingDailyLimitInUgnot: 2000000,
+      );
+    });
+
+    test('reviewSend previews a Withdraw from the vault', () async {
+      await sendViewModel.reviewSend(
+        recipientAddress: _recipientAddress,
+        gnotAmountText: '1.5',
+      );
+
+      expect(sendViewModel.stage, SendStage.reviewing);
+      final send = sendViewModel.pendingSend!;
+      expect(send.isFromVault, isTrue);
+      expect(send.remainingDailyLimitInUgnot, 2000000);
+      final call = send.message as MsgCall;
+      expect(call.callerAddress, testAddress);
+      expect(call.packagePath, vaultPackagePath);
+      expect(call.functionName, 'Withdraw');
+      expect(call.arguments, [_recipientAddress, '1500000']);
+    });
+
+    test('reviewSend stops above the daily limit without simulating', () async {
+      await sendViewModel.reviewSend(
+        recipientAddress: _recipientAddress,
+        gnotAmountText: '2.000001',
+      );
+
+      expect(sendViewModel.stage, SendStage.editing);
+      expect(sendViewModel.errorMessage, contains('up to 2 GNOT right now'));
+      expect(rpcClient.simulatedMessages, isEmpty);
+    });
+
+    test('reviewSend stops once the daily limit is used up', () async {
+      rpcClient.vault = (
+        balanceInUgnot: 10000000,
+        remainingDailyLimitInUgnot: 0,
+      );
+
+      await sendViewModel.reviewSend(
+        recipientAddress: _recipientAddress,
+        gnotAmountText: '0.1',
+      );
+
+      expect(sendViewModel.stage, SendStage.editing);
+      expect(sendViewModel.errorMessage, contains('used your vault'));
+      expect(rpcClient.simulatedMessages, isEmpty);
+    });
+
+    test(
+      'reviewSend stops above the vault balance without simulating',
+      () async {
+        rpcClient.vault = (
+          balanceInUgnot: 500000,
+          remainingDailyLimitInUgnot: 2000000,
+        );
+
+        await sendViewModel.reviewSend(
+          recipientAddress: _recipientAddress,
+          gnotAmountText: '1',
+        );
+
+        expect(sendViewModel.stage, SendStage.editing);
+        expect(sendViewModel.errorMessage, contains('vault holds 0.5 GNOT'));
+        expect(rpcClient.simulatedMessages, isEmpty);
+      },
+    );
+
+    test('reviewSend needs the wallet to cover only the fee', () async {
+      rpcClient.balances = [
+        Coin(denomination: 'ugnot', amount: BigInt.from(1078)),
+      ];
+
+      await sendViewModel.reviewSend(
+        recipientAddress: _recipientAddress,
+        gnotAmountText: '1.5',
+      );
+
+      expect(sendViewModel.stage, SendStage.reviewing);
+    });
+
+    test('reviewSend stops when the wallet cannot pay the fee', () async {
+      rpcClient.balances = [
+        Coin(denomination: 'ugnot', amount: BigInt.from(1077)),
+      ];
+
+      await sendViewModel.reviewSend(
+        recipientAddress: _recipientAddress,
+        gnotAmountText: '1.5',
+      );
+
+      expect(sendViewModel.stage, SendStage.editing);
+      expect(sendViewModel.errorMessage, contains('needs 0.001078 GNOT'));
+    });
+
+    test('approveAndSend names the vault in the prompt', () async {
+      await sendViewModel.reviewSend(
+        recipientAddress: _recipientAddress,
+        gnotAmountText: '1.5',
+      );
+
+      await sendViewModel.approveAndSend();
+
+      expect(seedStore.promptReasons, ['Send 1.5 GNOT from your vault']);
+      expect(rpcClient.submittedTransactions, hasLength(1));
+      expect(sendViewModel.stage, SendStage.confirmed);
+    });
+
+    test('a vault refusal reads without the realm message', () async {
+      rpcClient.simulationFailure = const TransactionSimulationFailedException(
+        errorType: '/vm.VMError',
+        log:
+            'Msg Traces:\n    0  /gnoroot/tm2/pkg/errors/errors.go:103 - '
+            'VM panic: vault: amount is above what the daily limit allows; '
+            'request a guardian-approved withdrawal',
+      );
+
+      await sendViewModel.reviewSend(
+        recipientAddress: _recipientAddress,
+        gnotAmountText: '1',
+      );
+
+      expect(sendViewModel.stage, SendStage.editing);
+      expect(sendViewModel.errorMessage, contains('allows in 24 hours'));
+      expect(sendViewModel.errorMessage, isNot(contains('vault:')));
+    });
+  });
 }

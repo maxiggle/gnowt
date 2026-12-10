@@ -7,8 +7,34 @@ import 'package:wallet/src/onyx_network.dart';
 
 enum SendStage { editing, estimating, reviewing, sending, confirmed }
 
+/// A checked send waiting for the user's approval: what the preview shows
+/// and the message the signature commits to.
+class PendingSend {
+  const PendingSend({
+    required this.recipientAddress,
+    required this.amountInUgnot,
+    required this.message,
+    this.remainingDailyLimitInUgnot,
+  });
+
+  final String recipientAddress;
+  final int amountInUgnot;
+
+  /// A `MsgSend` from the wallet, or a `MsgCall` of the vault's `Withdraw`.
+  final TransactionMessage message;
+
+  /// What the vault's daily limit has left before this send; null when the
+  /// wallet has no vault.
+  final int? remainingDailyLimitInUgnot;
+
+  bool get isFromVault => remainingDailyLimitInUgnot != null;
+}
+
 /// Sending ugnot: fill in, review the preview with its estimated fee,
 /// approve with biometrics.
+///
+/// A wallet with a vault in [vaultPackagePath] sends from the vault through
+/// its `Withdraw`, so the realm enforces the daily limit on chain.
 class SendViewModel extends ChangeNotifier {
   SendViewModel({
     required this.publicKey,
@@ -25,7 +51,7 @@ class SendViewModel extends ChangeNotifier {
 
   SendStage stage = SendStage.editing;
   String? errorMessage;
-  MsgSend? pendingSend;
+  PendingSend? pendingSend;
   TransactionFee? fee;
   ConfirmedTransaction? confirmedTransaction;
 
@@ -43,17 +69,14 @@ class SendViewModel extends ChangeNotifier {
     } else if (amountInUgnot == null || amountInUgnot == 0) {
       errorMessage = 'Enter an amount in GNOT, such as 1.5.';
     } else {
-      final send = MsgSend(
-        fromAddress: senderAddress,
-        toAddress: trimmedRecipientAddress,
-        amountInUgnot: amountInUgnot,
-      );
       stage = SendStage.estimating;
       errorMessage = null;
       notifyListeners();
       try {
-        fee = await _estimateCheckedFee(send);
-        pendingSend = send;
+        pendingSend = await _checkSend(
+          recipientAddress: trimmedRecipientAddress,
+          amountInUgnot: amountInUgnot,
+        );
         stage = SendStage.reviewing;
       } on Exception catch (exception) {
         errorMessage = _describeSendFailure(exception);
@@ -85,43 +108,107 @@ class SendViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _ensureFundsCover(int neededInUgnot) async {
-    final balances = await _rpcClient.fetchBalances(senderAddress);
-    final balanceInUgnot = balances
-        .where((coin) => coin.denomination == 'ugnot')
-        .fold(BigInt.zero, (total, coin) => total + coin.amount);
-    if (balanceInUgnot < BigInt.from(neededInUgnot)) {
-      throw _InsufficientFundsException(
-        balanceInUgnot: balanceInUgnot.toInt(),
-        neededInUgnot: neededInUgnot,
-      );
-    }
-  }
-
   // Everything that can fail is checked here, before the preview, so the
-  // biometric prompt is the last step.
-  Future<TransactionFee> _estimateCheckedFee(MsgSend send) async {
+  // biometric prompt is the last step and no gas is spent on a send the
+  // chain or the vault would refuse.
+  Future<PendingSend> _checkSend({
+    required String recipientAddress,
+    required int amountInUgnot,
+  }) async {
     final nodeStatus = await _rpcClient.fetchNodeStatus();
     if (nodeStatus.chainId != onyxChainId) {
       throw _WrongNetworkException(nodeStatus.chainId);
     }
     await _rpcClient.fetchAccount(senderAddress);
-    final estimatedFee = await _rpcClient.estimateTransactionFee(
-      [send],
+    final walletBalanceInUgnot = await _fetchWalletBalanceInUgnot();
+    final vault = await _fetchVault();
+    final PendingSend send;
+    if (vault == null) {
+      _ensureWalletCovers(amountInUgnot, walletBalanceInUgnot);
+      send = PendingSend(
+        recipientAddress: recipientAddress,
+        amountInUgnot: amountInUgnot,
+        message: MsgSend(
+          fromAddress: senderAddress,
+          toAddress: recipientAddress,
+          amountInUgnot: amountInUgnot,
+        ),
+      );
+    } else {
+      if (amountInUgnot > vault.balanceInUgnot) {
+        throw _VaultBalanceTooLowException(vault.balanceInUgnot);
+      }
+      if (amountInUgnot > vault.remainingDailyLimitInUgnot) {
+        throw _DailyLimitExceededException(vault.remainingDailyLimitInUgnot);
+      }
+      send = PendingSend(
+        recipientAddress: recipientAddress,
+        amountInUgnot: amountInUgnot,
+        remainingDailyLimitInUgnot: vault.remainingDailyLimitInUgnot,
+        message: MsgCall(
+          callerAddress: senderAddress,
+          packagePath: vaultPackagePath,
+          functionName: 'Withdraw',
+          arguments: [recipientAddress, '$amountInUgnot'],
+        ),
+      );
+    }
+    fee = await _rpcClient.estimateTransactionFee(
+      [send.message],
       publicKey: publicKey,
     );
-    await _ensureFundsCover(send.amountInUgnot + estimatedFee.gasFeeInUgnot);
-    return estimatedFee;
+    // The vault pays the amount; the wallet pays only the fee.
+    _ensureWalletCovers(
+      (send.isFromVault ? 0 : amountInUgnot) + fee!.gasFeeInUgnot,
+      walletBalanceInUgnot,
+    );
+    return send;
   }
 
-  Future<ConfirmedTransaction> _signAndBroadcast(MsgSend send) async {
+  Future<int> _fetchWalletBalanceInUgnot() async {
+    final balances = await _rpcClient.fetchBalances(senderAddress);
+    return balances
+        .where((coin) => coin.denomination == 'ugnot')
+        .fold(BigInt.zero, (total, coin) => total + coin.amount)
+        .toInt();
+  }
+
+  /// Returns null when the wallet has no vault.
+  Future<_Vault?> _fetchVault() async {
+    try {
+      final [balanceResult, remainingDailyLimitResult] = await Future.wait([
+        _rpcClient.evaluateRealmExpression(
+          vaultPackagePath,
+          'BalanceInUgnot("$senderAddress")',
+        ),
+        _rpcClient.evaluateRealmExpression(
+          vaultPackagePath,
+          'RemainingDailyLimitInUgnot("$senderAddress")',
+        ),
+      ]);
+      return _Vault(
+        balanceInUgnot: _readInt64Result(balanceResult),
+        remainingDailyLimitInUgnot: _readInt64Result(remainingDailyLimitResult),
+      );
+    } on QueryRejectedException catch (exception) {
+      if (exception.isRealmPanic && exception.reason == _vaultNotFoundReason) {
+        return null;
+      }
+      rethrow;
+    }
+  }
+
+  Future<ConfirmedTransaction> _signAndBroadcast(PendingSend send) async {
     final account = await _rpcClient.fetchAccount(senderAddress);
+    final amountInGnot = formatUgnotAsGnot(send.amountInUgnot);
     final signedTransaction = await signTransaction(
-      Transaction(messages: [send], fee: fee!),
+      Transaction(messages: [send.message], fee: fee!),
       signer: HardwareWrappedSigner(
         publicKey: publicKey,
         seedStore: _seedStore,
-        promptReason: 'Send ${formatUgnotAsGnot(send.amountInUgnot)} GNOT',
+        promptReason: send.isFromVault
+            ? 'Send $amountInGnot GNOT from your vault'
+            : 'Send $amountInGnot GNOT',
       ),
       chainId: onyxChainId,
       accountNumber: account.accountNumber,
@@ -133,6 +220,29 @@ class SendViewModel extends ChangeNotifier {
     return _rpcClient.waitForTransaction(transactionHash);
   }
 }
+
+void _ensureWalletCovers(int neededInUgnot, int walletBalanceInUgnot) {
+  if (walletBalanceInUgnot < neededInUgnot) {
+    throw _InsufficientFundsException(
+      balanceInUgnot: walletBalanceInUgnot,
+      neededInUgnot: neededInUgnot,
+    );
+  }
+}
+
+// vm/qeval writes an int64 result as its value and type, such as
+// "(5000000 int64)".
+final _int64ResultPattern = RegExp(r'^\((-?\d+) int64\)$');
+
+int _readInt64Result(String result) =>
+    int.parse(_int64ResultPattern.firstMatch(result.trim())!.group(1)!);
+
+// The vault realm's panic messages, from contracts/vault/errors.gno.
+const _vaultNotFoundReason = 'vault: this address has no vault';
+const _vaultBalanceTooLowReason = 'vault: balance is too low';
+const _dailyLimitExceededReason =
+    'vault: amount is above what the daily limit allows; '
+    'request a guardian-approved withdrawal';
 
 String _describeSendFailure(Exception exception) => switch (exception) {
   BiometricCancelledException() =>
@@ -147,19 +257,58 @@ String _describeSendFailure(Exception exception) => switch (exception) {
   _InsufficientFundsException(:final balanceInUgnot, :final neededInUgnot) =>
     'Not sent: this needs ${formatUgnotAsGnot(neededInUgnot)} GNOT with the '
         'fee, and the wallet holds ${formatUgnotAsGnot(balanceInUgnot)} GNOT.',
+  _VaultBalanceTooLowException(:final balanceInUgnot) =>
+    'Not sent: your vault holds ${formatUgnotAsGnot(balanceInUgnot)} GNOT.',
+  _DailyLimitExceededException(:final remainingDailyLimitInUgnot)
+      when remainingDailyLimitInUgnot == 0 =>
+    "Not sent: you have used your vault's daily limit. You can send again "
+        'once earlier sends are more than 24 hours old.',
+  _DailyLimitExceededException(:final remainingDailyLimitInUgnot) =>
+    "Not sent: your vault's daily limit lets you send up to "
+        '${formatUgnotAsGnot(remainingDailyLimitInUgnot)} GNOT right now.',
   AccountNotFoundException() =>
     'This address has no GNOT on onyx-1 yet. Fund it from the faucet first.',
-  TransactionSimulationFailedException(:final reason) =>
-    'Not sent: onyx-1 would reject it: $reason',
+  TransactionSimulationFailedException(:final isRealmPanic, :final reason) =>
+    _describeVaultRefusal(isRealmPanic: isRealmPanic, reason: reason) ??
+        'Not sent: onyx-1 would refuse this send. Check the address and '
+            'amount, then try again.',
   TransactionConfirmationTimeoutException(:final transactionHash) =>
     'Submitted, but no block has included it yet. Before sending again, '
         'look up transaction ${encodeHexUppercase(transactionHash)}.',
-  TransactionRejectedException(:final errorType) =>
-    'onyx-1 rejected the transaction: $errorType',
+  // The vault's balance or limit can change between the preview and the
+  // approval, such as after a send from another phone.
+  TransactionRejectedException(:final isRealmPanic, :final reason) =>
+    _describeVaultRefusal(isRealmPanic: isRealmPanic, reason: reason) ??
+        'Not sent: onyx-1 rejected the transaction.',
   RpcRequestException() =>
     'Could not reach onyx-1. Check your connection and try again.',
-  _ => 'Not sent: $exception',
+  _ => 'Not sent: something went wrong. Try again.',
 };
+
+String? _describeVaultRefusal({
+  required bool isRealmPanic,
+  required String reason,
+}) {
+  if (!isRealmPanic) return null;
+  return switch (reason) {
+    _dailyLimitExceededReason =>
+      'Not sent: this is more than your vault allows in 24 hours. Send a '
+          'smaller amount, or wait for earlier sends to age past 24 hours.',
+    _vaultBalanceTooLowReason =>
+      'Not sent: your vault no longer holds enough GNOT for this send.',
+    _ => 'Not sent: your vault refused this send.',
+  };
+}
+
+class _Vault {
+  const _Vault({
+    required this.balanceInUgnot,
+    required this.remainingDailyLimitInUgnot,
+  });
+
+  final int balanceInUgnot;
+  final int remainingDailyLimitInUgnot;
+}
 
 // A signature commits to one chain, so signing for the wrong one is useless.
 class _WrongNetworkException implements Exception {
@@ -176,4 +325,16 @@ class _InsufficientFundsException implements Exception {
 
   final int balanceInUgnot;
   final int neededInUgnot;
+}
+
+class _VaultBalanceTooLowException implements Exception {
+  const _VaultBalanceTooLowException(this.balanceInUgnot);
+
+  final int balanceInUgnot;
+}
+
+class _DailyLimitExceededException implements Exception {
+  const _DailyLimitExceededException(this.remainingDailyLimitInUgnot);
+
+  final int remainingDailyLimitInUgnot;
 }
