@@ -17,7 +17,8 @@ The app talks to onyx-1 at `https://rpc.onyx.testnets.gno.land:443`.
 1. Import a wallet by typing its 12 to 24-word recovery phrase. The app
    rejects a misspelled word or a failed BIP-39 checksum, derives the gnokey
    address `m/44'/118'/0'/0/0`, stores the seed with `gnowt_store`, and
-   shows the address and GNOT balance. Fund it from the onyx-1 faucet.
+   shows the GNOT balance and the address, with a button that copies the
+   address to share it. Fund it from the onyx-1 faucet.
 2. Send GNOT: enter a `g1` address and an amount, then tap Review. The app
    checks the address checksum and that the node serves onyx-1, then
    simulates the send to estimate its fee at the current gas price. The
