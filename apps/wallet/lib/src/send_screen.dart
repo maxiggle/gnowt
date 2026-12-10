@@ -87,32 +87,31 @@ class _SendScreenState extends State<SendScreen> {
         style: Theme.of(context).textTheme.titleMedium,
       ),
       const _PreviewRow(label: 'Network', value: onyxChainId),
-      if (send.remainingDailyLimitInUgnot case final remainingInUgnot?) ...[
-        const _PreviewRow(label: 'From', value: 'Your vault'),
-        const _PreviewRow(
-          label: 'Realm call',
-          value: '$vaultPackagePath.Withdraw',
-        ),
-        _PreviewRow(
-          label: 'Daily limit left after this send',
-          value:
-              '${formatUgnotAsGnot(remainingInUgnot - send.amountInUgnot)} '
-              'GNOT',
-        ),
-      ] else
-        _PreviewRow(label: 'From', value: widget.sendViewModel.senderAddress),
+      _PreviewRow(label: 'From', value: widget.sendViewModel.senderAddress),
+      const _PreviewRow(
+        label: 'Realm calls',
+        value: '$vaultPackagePath: Deposit, then Withdraw',
+      ),
       _PreviewRow(label: 'To', value: send.recipientAddress),
       _PreviewRow(
         label: 'Amount',
         value: '${formatUgnotAsGnot(send.amountInUgnot)} GNOT',
       ),
       _PreviewRow(
-        label: send.isFromVault
-            ? 'Network fee, paid by your wallet'
-            : 'Network fee',
+        label: 'Network fee',
         value:
             '${formatUgnotAsGnot(fee.gasFeeInUgnot)} GNOT '
             '(up to ${fee.gasWanted} gas)',
+      ),
+      _PreviewRow(
+        label: 'Storage deposit, locked by the vault realm',
+        value: '${formatUgnotAsGnot(send.storageDepositInUgnot)} GNOT',
+      ),
+      _PreviewRow(
+        label: 'Daily limit left after this send',
+        value:
+            '${formatUgnotAsGnot(send.remainingDailyLimitAfterSendInUgnot)} '
+            'GNOT',
       ),
       _buildErrorMessage(),
       const SizedBox(height: 16),

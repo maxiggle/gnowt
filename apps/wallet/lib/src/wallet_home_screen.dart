@@ -82,11 +82,26 @@ class _WalletHomeScreenState extends State<WalletHomeScreen> {
         style: TextStyle(color: Theme.of(context).colorScheme.error),
       );
     }
-    return Text(
-      balanceInUgnot == null
-          ? '…'
-          : '${formatUgnotAsGnot(balanceInUgnot)} GNOT',
-      style: Theme.of(context).textTheme.headlineMedium,
+    if (balanceInUgnot == null) {
+      return Text('…', style: Theme.of(context).textTheme.headlineMedium);
+    }
+    final vault = _walletBalance.vault;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${formatUgnotAsGnot(balanceInUgnot)} GNOT',
+          style: Theme.of(context).textTheme.headlineMedium,
+        ),
+        Text(
+          vault == null
+              ? 'This wallet has no vault, so it cannot send. Remove it and '
+                    'import it again to open one.'
+              : 'Vault: you can send '
+                    '${formatUgnotAsGnot(vault.remainingDailyLimitInUgnot)} '
+                    'GNOT more today. The limit counts the last 24 hours.',
+        ),
+      ],
     );
   }
 

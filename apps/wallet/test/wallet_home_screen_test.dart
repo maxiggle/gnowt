@@ -12,9 +12,11 @@ void main() {
     tester,
   ) async {
     final seedStore = FakeGnowtStore();
+    final rpcClient = FakeGnoRpcClient();
     final walletSetup = WalletSetupViewModel(
       seedStore: seedStore,
       publicKeyStorage: FakePublicKeyStorage(),
+      rpcClient: rpcClient,
     );
     await walletSetup.importWallet(testMnemonic);
     String? clipboardText;
@@ -32,7 +34,7 @@ void main() {
         home: WalletHomeScreen(
           walletSetup: walletSetup,
           seedStore: seedStore,
-          rpcClient: FakeGnoRpcClient(),
+          rpcClient: rpcClient,
         ),
       ),
     );

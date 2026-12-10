@@ -13,15 +13,17 @@ import 'package:wallet/src/wallet_setup_view_model.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   final seedStore = GnowtStore();
+  final rpcClient = GnoRpcClient(onyxRpcUrl);
   final walletSetup = WalletSetupViewModel(
     seedStore: seedStore,
     publicKeyStorage: PublicKeyStorage(SharedPreferencesAsync()),
+    rpcClient: rpcClient,
   );
   runApp(
     GnowtWalletApp(
       walletSetup: walletSetup,
       seedStore: seedStore,
-      rpcClient: GnoRpcClient(onyxRpcUrl),
+      rpcClient: rpcClient,
     ),
   );
   unawaited(walletSetup.loadWallet());

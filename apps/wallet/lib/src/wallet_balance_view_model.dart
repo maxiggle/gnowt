@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:gno_dart/gno_dart.dart';
+import 'package:wallet/src/onyx_network.dart';
 
-/// The GNOT an address holds on the network, refreshed on request.
+/// The GNOT an address holds on the network and the state of its vault,
+/// refreshed on request.
 class WalletBalanceViewModel extends ChangeNotifier {
   WalletBalanceViewModel({
     required GnoRpcClient rpcClient,
@@ -13,6 +15,10 @@ class WalletBalanceViewModel extends ChangeNotifier {
 
   /// Null until the first refresh succeeds.
   int? balanceInUgnot;
+
+  /// Null until the first refresh succeeds, or when the address has no
+  /// vault.
+  Vault? vault;
   String? errorMessage;
 
   Future<void> refreshBalance() async {
@@ -22,6 +28,7 @@ class WalletBalanceViewModel extends ChangeNotifier {
           .where((coin) => coin.denomination == 'ugnot')
           .fold(BigInt.zero, (total, coin) => total + coin.amount)
           .toInt();
+      vault = await _rpcClient.fetchVault(vaultPackagePath, address);
       errorMessage = null;
     } on RpcRequestException {
       errorMessage = 'Could not reach onyx-1 to read the balance.';
