@@ -87,14 +87,29 @@ class _SendScreenState extends State<SendScreen> {
         style: Theme.of(context).textTheme.titleMedium,
       ),
       const _PreviewRow(label: 'Network', value: onyxChainId),
-      _PreviewRow(label: 'From', value: send.fromAddress),
-      _PreviewRow(label: 'To', value: send.toAddress),
+      if (send.remainingDailyLimitInUgnot case final remainingInUgnot?) ...[
+        const _PreviewRow(label: 'From', value: 'Your vault'),
+        const _PreviewRow(
+          label: 'Realm call',
+          value: '$vaultPackagePath.Withdraw',
+        ),
+        _PreviewRow(
+          label: 'Daily limit left after this send',
+          value:
+              '${formatUgnotAsGnot(remainingInUgnot - send.amountInUgnot)} '
+              'GNOT',
+        ),
+      ] else
+        _PreviewRow(label: 'From', value: widget.sendViewModel.senderAddress),
+      _PreviewRow(label: 'To', value: send.recipientAddress),
       _PreviewRow(
         label: 'Amount',
         value: '${formatUgnotAsGnot(send.amountInUgnot)} GNOT',
       ),
       _PreviewRow(
-        label: 'Network fee',
+        label: send.isFromVault
+            ? 'Network fee, paid by your wallet'
+            : 'Network fee',
         value:
             '${formatUgnotAsGnot(fee.gasFeeInUgnot)} GNOT '
             '(up to ${fee.gasWanted} gas)',
