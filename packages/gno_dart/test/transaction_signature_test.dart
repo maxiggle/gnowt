@@ -37,6 +37,14 @@ void main() {
         signatureBase64:
             'Nz/svCS2ERHX5zOgGJv+B4tHjfVPNjXh2f27g1CyJZZ+DCEYHmBeMxDbOoCbOitA8pYJbksgIlgKCQqqe0jOeQ==',
       ),
+      'a MsgCall that caps its storage deposit': (
+        signBytes:
+            '{"account_number":"123456","chain_id":"onyx-1","fee":{"amount":[{"amount":"1000000","denom":"ugnot"}],"gas":"2000000"},"memo":"","msgs":[{"@type":"/vm.m_call","args":["g1us8428u2a5satrlxzagqqa5m6vmuze025anjlj","2500000"],"caller":"g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5","func":"Withdraw","max_deposit":"134200ugnot","pkg_path":"gno.land/r/gnowt/vault/v1","send":""}],"sequence":"44"}',
+        signatureBase64:
+            // gnokey prints each vector on one line.
+            // ignore: lines_longer_than_80_chars
+            '0ScQPqRcGrC4YfSoZd6pqlbPWO5kH7vzeouGbexUixQxAiPU2k6dRUgEq7IKl8Ethc2aNlKLpTzfZqsncxvEwQ==',
+      ),
     };
 
     for (final MapEntry(key: description, value: goldenVector)

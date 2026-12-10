@@ -62,6 +62,33 @@ void main() {
       );
     });
 
+    test('matches gnokey for a MsgCall that caps its storage deposit', () {
+      const transaction = Transaction(
+        messages: [
+          MsgCall(
+            callerAddress: signerAddress,
+            packagePath: vaultPackagePath,
+            functionName: 'Withdraw',
+            arguments: [recipientAddress, '2500000'],
+            maxDepositInUgnot: 134200,
+          ),
+        ],
+        fee: TransactionFee(gasWanted: 2000000, gasFeeInUgnot: 1000000),
+      );
+
+      final signBytes = buildSignBytes(
+        transaction,
+        chainId: 'onyx-1',
+        accountNumber: 123456,
+        sequence: 44,
+      );
+
+      expect(
+        utf8.decode(signBytes),
+        '{"account_number":"123456","chain_id":"onyx-1","fee":{"amount":[{"amount":"1000000","denom":"ugnot"}],"gas":"2000000"},"memo":"","msgs":[{"@type":"/vm.m_call","args":["g1us8428u2a5satrlxzagqqa5m6vmuze025anjlj","2500000"],"caller":"g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5","func":"Withdraw","max_deposit":"134200ugnot","pkg_path":"gno.land/r/gnowt/vault/v1","send":""}],"sequence":"44"}',
+      );
+    });
+
     test('matches gnokey for a MsgCall that sends ugnot with a memo', () {
       const transaction = Transaction(
         messages: [

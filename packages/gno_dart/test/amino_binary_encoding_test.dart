@@ -47,6 +47,42 @@ void main() {
       );
     });
 
+    test('matches gnokey for a MsgCall that caps its storage deposit', () {
+      const transaction = Transaction(
+        messages: [
+          MsgCall(
+            callerAddress: signerAddress,
+            packagePath: vaultPackagePath,
+            functionName: 'Withdraw',
+            arguments: [recipientAddress, '2500000'],
+            maxDepositInUgnot: 134200,
+          ),
+        ],
+        fee: TransactionFee(gasWanted: 2000000, gasFeeInUgnot: 1000000),
+      );
+
+      final signedTransaction = SignedTransaction(
+        transaction: transaction,
+        publicKey: signerPublicKey,
+        signature: base64.decode(
+          // gnokey prints each vector on one line.
+          // ignore: lines_longer_than_80_chars
+          '0ScQPqRcGrC4YfSoZd6pqlbPWO5kH7vzeouGbexUixQxAiPU2k6dRUgEq7IKl8Ethc2aNlKLpTzfZqsncxvEwQ==',
+        ),
+      );
+
+      final transactionBytes = encodeSignedTransactionToAminoBinary(
+        signedTransaction,
+      );
+
+      expect(
+        base64.encode(transactionBytes),
+        // gnokey prints each vector on one line.
+        // ignore: lines_longer_than_80_chars
+        'Cp4BCgovdm0ubV9jYWxsEo8BCihnMWpnOG10dXR1OWtoaGZ3YzRueG11aGNwZnRmMHBhamRoZnZzcWY1GgsxMzQyMDB1Z25vdCIZZ25vLmxhbmQvci9nbm93dC92YXVsdC92MSoIV2l0aGRyYXcyKGcxdXM4NDI4dTJhNXNhdHJseHphZ3FxYTVtNnZtdXplMDI1YW5qbGoyBzI1MDAwMDASEwiAkvQBEgwxMDAwMDAwdWdub3Qafgo6ChMvdG0uUHViS2V5U2VjcDI1NmsxEiMKIQPhYTbbFx4y30iZNZQfBW4i+Jhj43OdCrfNSexCg5ydshJA0ScQPqRcGrC4YfSoZd6pqlbPWO5kH7vzeouGbexUixQxAiPU2k6dRUgEq7IKl8Ethc2aNlKLpTzfZqsncxvEwQ==',
+      );
+    });
+
     test('matches gnokey for a MsgCall with arguments', () {
       const transaction = Transaction(
         messages: [

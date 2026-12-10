@@ -62,13 +62,15 @@ Map<String, Object> _convertMessageToJson(TransactionMessage message) =>
         if (message.arguments.isNotEmpty) 'args': message.arguments,
         'caller': message.callerAddress,
         'func': message.functionName,
-        'max_deposit': '',
+        'max_deposit': _formatUgnotCoins(message.maxDepositInUgnot),
         'pkg_path': message.packagePath,
-        'send': message.sendInUgnot == 0
-            ? ''
-            : '${message.sendInUgnot}$_ugnotDenomination',
+        'send': _formatUgnotCoins(message.sendInUgnot),
       },
     };
+
+// Amino JSON writes zero coins as an empty string.
+String _formatUgnotCoins(int amountInUgnot) =>
+    amountInUgnot == 0 ? '' : '$amountInUgnot$_ugnotDenomination';
 
 String _encodeCanonicalJson(Object value) => switch (value) {
   String() => _encodeJsonString(value),
