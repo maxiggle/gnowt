@@ -97,6 +97,7 @@ class MsgCall extends TransactionMessage {
     required this.functionName,
     this.arguments = const [],
     this.sendInUgnot = 0,
+    this.maxDepositInUgnot = 0,
   });
 
   /// Address of the caller, which must be the signer.
@@ -114,4 +115,8 @@ class MsgCall extends TransactionMessage {
 
   /// Amount sent to the realm with the call, in ugnot. Zero sends nothing.
   final int sendInUgnot;
+
+  /// Most ugnot the chain may lock as storage deposit for the realm state
+  /// the call adds. Zero sets no cap.
+  final int maxDepositInUgnot;
 }

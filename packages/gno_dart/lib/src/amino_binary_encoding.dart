@@ -57,16 +57,11 @@ Uint8List _encodeMsgSend(MsgSend message) =>
           ..writeString(3, '${message.amountInUgnot}$_ugnotDenomination'))
         .toBytes();
 
-// Field 3, max_deposit, is always empty here and so never written.
 Uint8List _encodeMsgCall(MsgCall message) {
   final writer = _AminoWriter()
     ..writeString(1, message.callerAddress)
-    ..writeString(
-      2,
-      message.sendInUgnot == 0
-          ? ''
-          : '${message.sendInUgnot}$_ugnotDenomination',
-    )
+    ..writeString(2, _formatUgnotCoins(message.sendInUgnot))
+    ..writeString(3, _formatUgnotCoins(message.maxDepositInUgnot))
     ..writeString(4, message.packagePath)
     ..writeString(5, message.functionName);
   for (final argument in message.arguments) {
@@ -74,6 +69,10 @@ Uint8List _encodeMsgCall(MsgCall message) {
   }
   return writer.toBytes();
 }
+
+// Amino writes zero coins as an empty string, which the writer leaves out.
+String _formatUgnotCoins(int amountInUgnot) =>
+    amountInUgnot == 0 ? '' : '$amountInUgnot$_ugnotDenomination';
 
 Uint8List _encodeFee(TransactionFee fee) =>
     (_AminoWriter()
