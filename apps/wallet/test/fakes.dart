@@ -71,6 +71,10 @@ class FakeGnoRpcClient implements GnoRpcClient {
     gasFeeInUgnot: 1078,
   );
   TransactionSimulationFailedException? simulationFailure;
+  final simulatedMessages = <TransactionMessage>[];
+
+  /// The wallet's vault; null when it has none.
+  ({int balanceInUgnot, int remainingDailyLimitInUgnot})? vault;
 
   @override
   Uri get rpcUrl => Uri.parse('http://fake-rpc');
@@ -125,10 +129,33 @@ class FakeGnoRpcClient implements GnoRpcClient {
     List<TransactionMessage> messages, {
     required Uint8List publicKey,
     String memo = '',
-  }) async => switch (simulationFailure) {
-    final failure? => throw failure,
-    null => estimatedFee,
-  };
+  }) async {
+    simulatedMessages.addAll(messages);
+    return switch (simulationFailure) {
+      final failure? => throw failure,
+      null => estimatedFee,
+    };
+  }
+
+  // Answers the vault realm's read functions as onyx-1 does.
+  @override
+  Future<String> evaluateRealmExpression(
+    String packagePath,
+    String expression,
+  ) async {
+    final vault = this.vault;
+    if (vault == null) {
+      throw const QueryRejectedException(
+        errorType: '/abci.StringError',
+        log:
+            'Msg Traces:\n    0  /gnoroot/tm2/pkg/errors/errors.go:103 - '
+            'VM panic: vault: this address has no vault',
+      );
+    }
+    return expression.startsWith('BalanceInUgnot(')
+        ? '(${vault.balanceInUgnot} int64)'
+        : '(${vault.remainingDailyLimitInUgnot} int64)';
+  }
 
   @override
   void close() {}
