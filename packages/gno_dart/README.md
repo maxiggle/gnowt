@@ -6,6 +6,28 @@ broadcasts them, with no Go runtime.
 
 It does not import Flutter, so it runs in apps, on servers and in CLIs.
 
+## Examples
+
+Each runs with `dart run` from this package, against the node in
+`GNO_RPC_URL`.
+
+| Example | What it does | Default node |
+|---|---|---|
+| [`gno_dart_example.dart`](example/gno_dart_example.dart) | Reads an address's GNOT balance, the chain and the gas price | onyx-1 |
+| [`send_gnot.dart`](example/send_gnot.dart) | Signs and broadcasts a `MsgSend` | local gnodev |
+| [`call_realm.dart`](example/call_realm.dart) | Signs and broadcasts a `MsgCall`, then renders the realm | local gnodev |
+
+```bash
+dart run example/gno_dart_example.dart g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5
+dart run example/send_gnot.dart <g1 address> 1.5 < test_phrase.txt
+dart run example/call_realm.dart gno.land/r/demo/counter Increment < test_phrase.txt
+```
+
+The signing examples read a recovery phrase from standard input as bytes
+and sign with [`MnemonicSigner`](example/mnemonic_signer.dart), which keeps
+it in memory. Use them only with test phrases that hold no real funds; an
+app keeps its key in secure storage behind its own `TransactionSigner`.
+
 ## Usage
 
 ```dart
