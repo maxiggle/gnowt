@@ -1,7 +1,7 @@
 name: gnowt_store
 description: "Hardware-wrapped seed storage for Flutter."
 version: 0.0.0
-homepage:
+repository: https://github.com/maxiggle/gnowt/tree/main/packages/gnowt_store
 
 environment:
   sdk: ^3.11.0
