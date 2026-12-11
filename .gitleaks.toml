@@ -1,0 +1,10 @@
+# Bech32 gno.land addresses are public, but their 38 lowercase characters
+# look like API keys to generic-api-key. Matching them by pattern keeps the
+# allowlist valid when rebase merges give commits new hashes.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Public gno.land addresses"
+regexTarget = "secret"
+regexes = ['''^g1[02-9ac-hj-np-z]{38}$''']
