@@ -66,3 +66,7 @@ Read [CLAUDE.md](CLAUDE.md) for the engineering rules: atomic Conventional
 Commits with a required scope, rebase-only merges, naming rules, per-module
 versioning and key-handling rules. The `commit-msg` hook and CI enforce the
 commit format.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).
