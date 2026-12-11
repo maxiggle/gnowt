@@ -131,3 +131,12 @@ dart test
 Tests check results byte for byte against values produced by `gnokey`,
 written directly into each test. RPC tests replay raw responses captured
 from a local `gnodev` or from onyx-1, as each test notes.
+
+The integration test runs the SDK against a real chain: it starts a fresh
+local `gnodev` with the `gno.land/r/demo/counter` realm, reads it, then
+signs and broadcasts a `MsgSend` and a `MsgCall`. It needs `gnodev` and
+`curl`, and `dart test` alone skips it.
+
+```bash
+integration/test_against_gnodev.sh
+```
