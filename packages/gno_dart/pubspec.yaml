@@ -4,6 +4,12 @@ description: >-
   transaction signing and broadcasting, with no Go runtime.
 version: 0.0.0
 repository: https://github.com/maxiggle/gnowt/tree/main/packages/gno_dart
+issue_tracker: https://github.com/maxiggle/gnowt/issues
+topics:
+  - gno
+  - blockchain
+  - wallet
+  - cryptography
 
 environment:
   sdk: ^3.11.0
