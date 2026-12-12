@@ -29,6 +29,25 @@ void main() {
         );
       }
     });
+
+    test('rejects amounts too large for an int of ugnot', () {
+      expect(
+        parseGnotAmountToUgnot('9223372036854.775807'),
+        9223372036854775807,
+      );
+      for (final oversizedAmount in [
+        '9223372036854.775808',
+        // Wraps around to a small positive amount in 64 bits.
+        '18446744073710',
+        '99999999999999999999',
+      ]) {
+        expect(
+          parseGnotAmountToUgnot(oversizedAmount),
+          isNull,
+          reason: oversizedAmount,
+        );
+      }
+    });
   });
 
   group('formatUgnotAsGnot', () {
