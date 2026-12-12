@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -446,6 +447,29 @@ void main() {
       );
     });
   });
+
+  test(
+    'throws RpcRequestException when the node never answers',
+    () async {
+      final client = GnoRpcClient(
+        rpcUrl,
+        httpClient: MockClient((request) => Completer<http.Response>().future),
+        requestTimeout: const Duration(milliseconds: 10),
+      );
+
+      await expectLater(
+        client.fetchAccount(signerAddress),
+        throwsA(
+          isA<RpcRequestException>().having(
+            (exception) => exception.message,
+            'message',
+            contains('did not answer'),
+          ),
+        ),
+      );
+    },
+    timeout: const Timeout(Duration(seconds: 2)),
+  );
 
   test('throws RpcRequestException when the node answers with an HTTP '
       'error', () {

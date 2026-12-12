@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -242,11 +243,23 @@ class GasPrice {
 class GnoRpcClient {
   /// Creates a client for the node at [rpcUrl]. Pass [httpClient] to reuse
   /// a client or to answer requests in tests.
-  GnoRpcClient(this.rpcUrl, {http.Client? httpClient})
-    : _httpClient = httpClient ?? http.Client();
+  ///
+  /// A request the node leaves unanswered for [requestTimeout] fails with an
+  /// [RpcRequestException].
+  GnoRpcClient(
+    this.rpcUrl, {
+    http.Client? httpClient,
+    this.requestTimeout = const Duration(seconds: 20),
+  }) : _httpClient = httpClient ?? http.Client();
 
   /// URL of the node's JSON-RPC endpoint.
   final Uri rpcUrl;
+
+  /// How long each request waits for the node's answer.
+  ///
+  /// Keep it above 10 seconds when using [broadcastTransaction]: nodes hold
+  /// its answer that long by default while they wait for a block.
+  final Duration requestTimeout;
 
   final http.Client _httpClient;
 
@@ -527,7 +540,8 @@ class GnoRpcClient {
   ///
   /// Throws [TransactionRejectedException] if the node rejects the
   /// transaction, before or inside a block, and [RpcRequestException] if the
-  /// request fails.
+  /// request fails. After a failed request the node may still have received
+  /// the transaction, so check the account's sequence before signing again.
   Future<ConfirmedTransaction> broadcastTransaction(
     Uint8List transactionBytes,
   ) async {
@@ -578,7 +592,9 @@ class GnoRpcClient {
   ///
   /// Throws [TransactionRejectedException], not in a block, if the node
   /// refuses the transaction (for example for too little gas or a wrong
-  /// sequence), and [RpcRequestException] if the request fails.
+  /// sequence), and [RpcRequestException] if the request fails. After a
+  /// failed request the node may still have received the transaction, so
+  /// submit the same bytes again rather than signing new ones.
   Future<Uint8List> submitTransaction(Uint8List transactionBytes) async {
     final Map<String, Object?> broadcastResult;
     try {
@@ -730,18 +746,24 @@ class GnoRpcClient {
   ) async {
     final http.Response response;
     try {
-      response = await _httpClient.post(
-        rpcUrl,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'jsonrpc': '2.0',
-          'id': 1,
-          'method': method,
-          'params': parameters,
-        }),
-      );
+      response = await _httpClient
+          .post(
+            rpcUrl,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'jsonrpc': '2.0',
+              'id': 1,
+              'method': method,
+              'params': parameters,
+            }),
+          )
+          .timeout(requestTimeout);
     } on http.ClientException catch (exception) {
       throw RpcRequestException(exception.message);
+    } on TimeoutException {
+      throw RpcRequestException(
+        '$rpcUrl did not answer within $requestTimeout',
+      );
     }
     if (response.statusCode != 200) {
       throw RpcRequestException(
