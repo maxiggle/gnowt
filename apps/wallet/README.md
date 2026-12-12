@@ -15,7 +15,8 @@ Identifiers: `app.gnowt.xyz` (iOS bundle ID and Android application ID).
 
 ## Usage
 
-The app talks to onyx-1 at `https://rpc.onyx.testnets.gno.land:443`.
+The app talks to onyx-1 at `https://rpc.apollo-validator.eu/gnoland-onyx/`,
+a public node run by Apollo Validator.
 
 Every wallet the app keeps has a vault in the
 [vault realm](../../contracts/vault/README.md) on onyx-1,
