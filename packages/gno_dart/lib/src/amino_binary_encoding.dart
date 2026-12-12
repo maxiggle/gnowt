@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:gno_dart/src/signed_transaction.dart';
 import 'package:gno_dart/src/transaction.dart';
+import 'package:pointycastle/digests/sha256.dart';
 
 const _ugnotDenomination = 'ugnot';
 const _wireTypeVarint = 0;
@@ -38,6 +39,19 @@ Uint8List encodeSignedTransactionToAminoBinary(
     ..writeString(4, transaction.memo);
   return writer.toBytes();
 }
+
+/// Computes the hash that identifies [transactionBytes], a signed
+/// transaction in amino binary, on chain: their SHA-256.
+///
+/// It needs no node, so a transaction can be looked up even when the answer
+/// to submitting it was lost.
+///
+/// ```dart
+/// final transactionHash = computeTransactionHash(transactionBytes);
+/// await rpcClient.waitForTransaction(transactionHash);
+/// ```
+Uint8List computeTransactionHash(Uint8List transactionBytes) =>
+    SHA256Digest().process(transactionBytes);
 
 Uint8List _encodeMessageAsAny(TransactionMessage message) {
   final (typeUrl, value) = switch (message) {
