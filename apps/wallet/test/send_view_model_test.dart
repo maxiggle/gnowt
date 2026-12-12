@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gno_dart/gno_dart.dart';
 import 'package:gnowt_store/gnowt_store.dart';
+import 'package:wallet/src/hex_encoding.dart';
 import 'package:wallet/src/onyx_network.dart';
 import 'package:wallet/src/send_view_model.dart';
 
@@ -291,4 +292,55 @@ void main() {
       expect(sendViewModel.errorMessage, contains('AB01'));
     },
   );
+
+  group('approveAndSend when onyx-1 stops answering', () {
+    setUp(
+      () => sendViewModel.reviewSend(
+        recipientAddress: _recipientAddress,
+        gnotAmountText: '1',
+      ),
+    );
+
+    test('confirms a send whose submission was not answered', () async {
+      rpcClient.nextSubmissionFailure = const RpcRequestException('timeout');
+
+      await sendViewModel.approveAndSend();
+
+      expect(rpcClient.submittedTransactions, hasLength(1));
+      expect(sendViewModel.stage, SendStage.confirmed);
+      expect(
+        sendViewModel.confirmedTransaction!.transactionHash,
+        computeTransactionHash(rpcClient.submittedTransactions.single),
+      );
+    });
+
+    test('never says an unconfirmed send was not sent', () async {
+      rpcClient
+        ..nextSubmissionFailure = const RpcRequestException('timeout')
+        ..nextConfirmationFailure = const RpcRequestException('timeout');
+
+      await sendViewModel.approveAndSend();
+
+      expect(sendViewModel.stage, SendStage.reviewing);
+      expect(sendViewModel.errorMessage, isNot(contains('Not sent')));
+      expect(sendViewModel.errorMessage, contains('may have gone through'));
+      expect(
+        sendViewModel.errorMessage,
+        contains(
+          encodeHexUppercase(
+            computeTransactionHash(rpcClient.submittedTransactions.single),
+          ),
+        ),
+      );
+    });
+
+    test('shows the hash when only the confirmation fails', () async {
+      rpcClient.nextConfirmationFailure = const RpcRequestException('timeout');
+
+      await sendViewModel.approveAndSend();
+
+      expect(sendViewModel.errorMessage, contains('may have gone through'));
+      expect(sendViewModel.errorMessage, contains('AB01'));
+    });
+  });
 }

@@ -112,15 +112,26 @@ class SendViewModel extends ChangeNotifier {
         publicKey: publicKey,
         promptReason: 'Send ${formatUgnotAsGnot(send.amountInUgnot)} GNOT',
       );
-      confirmedTransaction = await _rpcClient.waitForTransaction(
-        transactionHash,
-      );
+      confirmedTransaction = await _waitForConfirmation(transactionHash);
       stage = SendStage.confirmed;
     } on Exception catch (exception) {
       errorMessage = _describeSendFailure(exception);
       stage = SendStage.reviewing;
     }
     notifyListeners();
+  }
+
+  // Once the send is signed, no answer does not mean it was not sent.
+  Future<ConfirmedTransaction> _waitForConfirmation(
+    Uint8List transactionHash,
+  ) async {
+    try {
+      return await _rpcClient.waitForTransaction(transactionHash);
+    } on RpcRequestException {
+      throw _UnconfirmedSendException(transactionHash);
+    } on TransactionConfirmationTimeoutException {
+      throw _UnconfirmedSendException(transactionHash);
+    }
   }
 
   // Everything that can fail is checked here, before the preview, so the
@@ -185,9 +196,10 @@ String _describeSendFailure(Exception exception) => switch (exception) {
     _describeVaultRefusal(isRealmPanic: isRealmPanic, reason: reason) ??
         'Not sent: onyx-1 would refuse this send. Check the address and '
             'amount, then try again.',
-  TransactionConfirmationTimeoutException(:final transactionHash) =>
-    'Submitted, but no block has included it yet. Before sending again, '
-        'look up transaction ${encodeHexUppercase(transactionHash)}.',
+  _UnconfirmedSendException(:final transactionHash) =>
+    'Your send may have gone through, but onyx-1 has not confirmed it. '
+        'Before sending again, look up transaction '
+        '${encodeHexUppercase(transactionHash)}.',
   // The limit can shrink between the preview and the approval, such as
   // after a send from another phone.
   TransactionRejectedException(:final isRealmPanic, :final reason) =>
@@ -225,4 +237,12 @@ class _DailyLimitExceededException implements Exception {
   const _DailyLimitExceededException(this.remainingDailyLimitInUgnot);
 
   final int remainingDailyLimitInUgnot;
+}
+
+/// A signed send that may have reached onyx-1, with no block known to hold
+/// it.
+class _UnconfirmedSendException implements Exception {
+  const _UnconfirmedSendException(this.transactionHash);
+
+  final Uint8List transactionHash;
 }

@@ -61,6 +61,11 @@ class FakeGnoRpcClient implements GnoRpcClient {
   final submittedTransactions = <Uint8List>[];
   final submittedTransactionHash = Uint8List.fromList([0xab, 0x01]);
   bool isConfirmationSlow = false;
+
+  /// Fails the next submission after the node received the transaction, as
+  /// when its answer is lost.
+  RpcRequestException? nextSubmissionFailure;
+  RpcRequestException? nextConfirmationFailure;
   List<Coin> balances = [
     Coin(denomination: 'ugnot', amount: BigInt.from(5000000)),
   ];
@@ -93,6 +98,9 @@ class FakeGnoRpcClient implements GnoRpcClient {
   @override
   Future<Uint8List> submitTransaction(Uint8List transactionBytes) async {
     submittedTransactions.add(transactionBytes);
+    final submissionFailure = nextSubmissionFailure;
+    nextSubmissionFailure = null;
+    if (submissionFailure != null) throw submissionFailure;
     return submittedTransactionHash;
   }
 
@@ -102,6 +110,9 @@ class FakeGnoRpcClient implements GnoRpcClient {
     Duration timeout = const Duration(seconds: 30),
     Duration pollInterval = const Duration(seconds: 1),
   }) async {
+    final confirmationFailure = nextConfirmationFailure;
+    nextConfirmationFailure = null;
+    if (confirmationFailure != null) throw confirmationFailure;
     if (isConfirmationSlow) {
       throw TransactionConfirmationTimeoutException(
         transactionHash,
