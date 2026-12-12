@@ -1,3 +1,9 @@
+## 0.1.1
+
+ - **FIX**(gno-dart): stop waiting for a node that never answers. ([3d898327](https://github.com/maxiggle/gnowt/commit/3d898327959569755373eaaff530cb7bd83fb50c))
+ - **FEAT**(gno-dart): pay for http resources with x402. ([0a520413](https://github.com/maxiggle/gnowt/commit/0a520413d30824cec469500e59ddca353b9d753c))
+ - **FEAT**(gno-dart): compute a transaction's hash from its bytes. ([cf3b9b19](https://github.com/maxiggle/gnowt/commit/cf3b9b19b69c74911c259e8f68a69d54dc48dc8b))
+
 ## 0.1.0
 
 > Note: This release has breaking changes.
