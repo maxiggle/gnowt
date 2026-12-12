@@ -1,3 +1,7 @@
+## 0.1.2
+
+ - **FIX**(gno-dart): reject gnot amounts too large for an int. ([34adae61](https://github.com/maxiggle/gnowt/commit/34adae612ef1633a358803b0f8341af34cc4e8b7))
+
 ## 0.1.1
 
  - **FIX**(gno-dart): stop waiting for a node that never answers. ([3d898327](https://github.com/maxiggle/gnowt/commit/3d898327959569755373eaaff530cb7bd83fb50c))
