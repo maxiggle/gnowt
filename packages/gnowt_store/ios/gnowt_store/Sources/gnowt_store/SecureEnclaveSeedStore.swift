@@ -61,8 +61,7 @@ struct SecureEnclaveSeedStore {
       let seed = SecKeyCreateDecryptedData(
         wrappingKey, Self.encryptionAlgorithm, ciphertext as CFData, &decryptionError) as Data?
     else {
-      let status = decryptionError.map { OSStatus(CFErrorGetCode($0.takeRetainedValue())) }
-      throw seedStoreError(forDecryptionStatus: status)
+      throw Self.seedStoreError(forDecryptionError: decryptionError?.takeRetainedValue())
     }
     return seed
   }
@@ -151,8 +150,24 @@ struct SecureEnclaveSeedStore {
     ]
   }
 
-  private func seedStoreError(forDecryptionStatus status: OSStatus?) -> SeedStoreError {
-    switch status {
+  // The biometric prompt reports its failures in LAErrorDomain, the keychain
+  // as an OSStatus. Security returns a CFError, which does not cast to
+  // LAError, so the domain is compared instead.
+  static func seedStoreError(forDecryptionError error: CFError?) -> SeedStoreError {
+    guard let error else { return .keychainFailure }
+    let code = CFErrorGetCode(error)
+    if CFErrorGetDomain(error) as String == LAErrorDomain {
+      switch LAError.Code(rawValue: code) {
+      case .userCancel, .userFallback, .systemCancel, .appCancel, .authenticationFailed,
+        .biometryLockout:
+        return .biometricCancelled
+      case .biometryNotAvailable, .biometryNotEnrolled, .passcodeNotSet, .notInteractive:
+        return .biometricUnavailable
+      default:
+        return .keychainFailure
+      }
+    }
+    switch OSStatus(code) {
     case errSecUserCanceled, errSecAuthFailed:
       return .biometricCancelled
     case errSecInteractionNotAllowed:
