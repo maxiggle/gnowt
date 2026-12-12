@@ -9,7 +9,6 @@ import 'package:gno_dart/src/rpc_exceptions.dart';
 import 'package:gno_dart/src/signed_transaction.dart';
 import 'package:gno_dart/src/transaction.dart';
 import 'package:http/http.dart' as http;
-import 'package:pointycastle/digests/sha256.dart';
 
 // The JSON-RPC error data tm2 returns when its mempool cache already holds
 // the transaction: it is waiting for a block or already in one.
@@ -603,8 +602,7 @@ class GnoRpcClient {
       });
     } on RpcRequestException catch (exception) {
       if (!exception.message.endsWith(_transactionInCacheErrorData)) rethrow;
-      // tm2 identifies a transaction by the SHA-256 of its bytes.
-      return SHA256Digest().process(transactionBytes);
+      return computeTransactionHash(transactionBytes);
     }
     final error = broadcastResult['error'] as Map<String, Object?>?;
     if (error != null) {
