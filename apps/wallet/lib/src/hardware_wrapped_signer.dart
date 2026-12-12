@@ -35,6 +35,10 @@ class HardwareWrappedSigner implements TransactionSigner {
 /// Signs [transaction] with the seed in [seedStore], after a biometric
 /// prompt showing [promptReason], and submits it to onyx-1. Returns its
 /// hash, to wait for its block.
+///
+/// Throws [RpcRequestException] only before signing. Once signed, the hash
+/// is returned even if onyx-1 did not answer, since it may hold the
+/// transaction.
 Future<Uint8List> signAndSubmitTransaction(
   Transaction transaction, {
   required GnoRpcClient rpcClient,
@@ -56,7 +60,14 @@ Future<Uint8List> signAndSubmitTransaction(
     accountNumber: account.accountNumber,
     sequence: account.sequence,
   );
-  return rpcClient.submitTransaction(
-    encodeSignedTransactionToAminoBinary(signedTransaction),
+  final transactionBytes = encodeSignedTransactionToAminoBinary(
+    signedTransaction,
   );
+  try {
+    return await rpcClient.submitTransaction(transactionBytes);
+  } on RpcRequestException {
+    // The node may have received the transaction before the request failed,
+    // so the caller waits for it as for any other.
+    return computeTransactionHash(transactionBytes);
+  }
 }
