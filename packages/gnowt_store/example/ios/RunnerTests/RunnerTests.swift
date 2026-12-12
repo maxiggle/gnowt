@@ -1,4 +1,5 @@
 import Flutter
+import LocalAuthentication
 import XCTest
 
 @testable import gnowt_store
@@ -15,6 +16,11 @@ class RunnerTests: XCTestCase {
     }
     waitForExpectations(timeout: 5)
     return reply
+  }
+
+  private func seedStoreError(domain: String, code: Int) -> SeedStoreError {
+    SecureEnclaveSeedStore.seedStoreError(
+      forDecryptionError: CFErrorCreate(nil, domain as CFString, code, nil))
   }
 
   override func setUp() {
@@ -36,5 +42,42 @@ class RunnerTests: XCTestCase {
     let reply = callPlugin("readSeed", arguments: [:])
 
     XCTAssertEqual((reply as? FlutterError)?.code, "invalidArgument")
+  }
+
+  func testReportsDismissedAndFailedPromptsAsCancelled() {
+    let promptErrors: [LAError.Code] = [
+      .userCancel, .userFallback, .systemCancel, .appCancel, .authenticationFailed,
+      .biometryLockout,
+    ]
+    for code in promptErrors {
+      XCTAssertEqual(
+        seedStoreError(domain: LAErrorDomain, code: code.rawValue),
+        .biometricCancelled, "LAError \(code.rawValue)")
+    }
+  }
+
+  func testReportsMissingBiometricsAsUnavailable() {
+    let biometryErrors: [LAError.Code] = [
+      .biometryNotAvailable, .biometryNotEnrolled, .passcodeNotSet, .notInteractive,
+    ]
+    for code in biometryErrors {
+      XCTAssertEqual(
+        seedStoreError(domain: LAErrorDomain, code: code.rawValue),
+        .biometricUnavailable, "LAError \(code.rawValue)")
+    }
+  }
+
+  func testReportsKeychainPromptErrors() {
+    let expectedErrors: [(OSStatus, SeedStoreError)] = [
+      (errSecUserCanceled, .biometricCancelled),
+      (errSecAuthFailed, .biometricCancelled),
+      (errSecInteractionNotAllowed, .biometricUnavailable),
+      (errSecDecode, .keychainFailure),
+    ]
+    for (status, expectedError) in expectedErrors {
+      XCTAssertEqual(
+        seedStoreError(domain: NSOSStatusErrorDomain, code: Int(status)), expectedError,
+        "OSStatus \(status)")
+    }
   }
 }
