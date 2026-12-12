@@ -89,6 +89,10 @@ try {
 }
 ```
 
+A request the node leaves unanswered for 20 seconds fails with
+`RpcRequestException`, like any other failed request. Set `requestTimeout`
+on `GnoRpcClient` to change that.
+
 `fetchRealmFunctions` lists a realm's functions with their parameter names
 and types, to label `MsgCall` arguments in a transaction preview.
 
