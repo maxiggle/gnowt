@@ -95,8 +95,9 @@ class FundedTransaction {
 extension FundedTransactionEstimation on List<TransactionMessage> {
   /// Measures the storage deposit of each `MsgCall` and estimates the fee,
   /// as [GnoRpcClient.estimateTransactionFee] does, for a transaction of
-  /// these messages signed by the owner of [publicKey]. Then checks that
-  /// the signer holds what they send plus the deposits and the fee.
+  /// these messages and [memo] signed by the owner of [publicKey]. Then
+  /// checks that the signer holds what they send plus the deposits and the
+  /// fee.
   ///
   /// The chain names a call's deposit only when it is over the call's
   /// `max_deposit`, so each call is simulated with a cap of 1 ugnot, raised
@@ -120,6 +121,7 @@ extension FundedTransactionEstimation on List<TransactionMessage> {
   Future<FundedTransaction> estimateFundedTransaction(
     GnoRpcClient rpcClient, {
     required Uint8List publicKey,
+    String memo = '',
   }) async {
     final balances = await rpcClient.fetchBalances(
       deriveAddressFromPublicKey(publicKey),
@@ -155,6 +157,7 @@ extension FundedTransactionEstimation on List<TransactionMessage> {
         final fee = await rpcClient.estimateTransactionFee(
           cappedMessages,
           publicKey: publicKey,
+          memo: memo,
         );
         _ensureBalanceCovers(
           sentInUgnot + totalStorageDepositInUgnot() + fee.gasFeeInUgnot,
