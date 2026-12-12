@@ -1,6 +1,10 @@
 import 'package:gno_dart/gno_dart.dart';
 
-final Uri onyxRpcUrl = Uri.parse('https://rpc.onyx.testnets.gno.land:443');
+/// A public onyx-1 node run by Apollo Validator. The official node can fall
+/// hours behind the chain, which shows old balances.
+final Uri onyxRpcUrl = Uri.parse(
+  'https://rpc.apollo-validator.eu/gnoland-onyx/',
+);
 const onyxChainId = 'onyx-1';
 
 /// The vault realm v1 on onyx-1; see contracts/vault/README.md.
