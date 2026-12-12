@@ -18,3 +18,4 @@ export 'src/transaction.dart';
 export 'src/transaction_signature.dart';
 export 'src/transaction_signer.dart';
 export 'src/vault_realm.dart';
+export 'src/x402_payments.dart';

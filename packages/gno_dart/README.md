@@ -16,11 +16,13 @@ Each runs with `dart run` from this package, against the node in
 | [`gno_dart_example.dart`](example/gno_dart_example.dart) | Reads an address's GNOT balance, the chain and the gas price | onyx-1 |
 | [`send_gnot.dart`](example/send_gnot.dart) | Signs and broadcasts a `MsgSend` | local gnodev |
 | [`call_realm.dart`](example/call_realm.dart) | Signs and broadcasts a `MsgCall`, then renders the realm | local gnodev |
+| [`pay_x402.dart`](example/pay_x402.dart) | Buys a URL that answers HTTP 402, up to a price you set | local gnodev |
 
 ```bash
 dart run example/gno_dart_example.dart g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5
 dart run example/send_gnot.dart <g1 address> 1.5 < test_phrase.txt
 dart run example/call_realm.dart gno.land/r/demo/counter Increment < test_phrase.txt
+dart run example/pay_x402.dart http://localhost:8401/weather 1 < test_phrase.txt
 ```
 
 The signing examples read a recovery phrase from standard input as bytes
@@ -200,6 +202,52 @@ if (vault == null) {
 
 `readVaultRefusal` turns a realm panic's `reason` into a `VaultRefusal`,
 such as `dailyLimitExceeded`, so an app can show its own message.
+
+### x402 payments
+
+[x402](https://x402.org) sells HTTP resources: a server answers `402` with
+its price, the client repeats the request with a signed payment, and the
+server settles it on chain before answering. The SDK is the buyer's side of
+version 2 of the protocol with gno.land's `exact` scheme, and works with
+sellers built on [gnolang/x402](https://github.com/gnolang/x402).
+
+```dart
+final response = await http.get(url);
+if (response.statusCode != 402) return;
+final paymentRequest = X402PaymentRequest.fromHeader(
+  response.headers[x402PaymentRequiredHeaderName]!,
+);
+// Simulated without signing; throws UnsupportedX402OffersException if the
+// seller takes no ugnot on this node's chain.
+final payment = await rpcClient.prepareX402Payment(
+  paymentRequest,
+  publicKey: signer.publicKey,
+);
+// Show the price, the recipient and payment.transaction.fee, then sign.
+final paidResponse = await http.get(
+  url,
+  headers: {
+    x402PaymentSignatureHeaderName: await payment.createSignatureHeader(
+      signer,
+    ),
+  },
+);
+final settlementHeader = paidResponse.headers[x402PaymentResponseHeaderName];
+if (settlementHeader != null) {
+  final settlement = X402Settlement.fromHeader(settlementHeader);
+  print(settlement.isSuccessful);
+}
+```
+
+- The payer pays the network fee on top of the price. It is twice the
+  current gas price, so a price rise before the seller settles does not lose
+  the purchase.
+- A signed payment does not expire. If the seller neither serves nor settles
+  it, signing any other transaction from the account voids it.
+- When `settlement.isPending` is true, or no answer arrives, the payment may
+  still go through. Look up its `transactionHash` or the account's sequence
+  before paying again.
+- Only prices in ugnot are supported.
 
 ## Key storage
 
